@@ -58,6 +58,14 @@ ARCHIVE_METADATA_FIELDS = (
     ("kMDItemFSContentChangeDate", "metadata-file-updated"),
 )
 
+def _json_list(raw: Any) -> list[str]:
+    try:
+        value = json.loads(raw) if raw else []
+    except (TypeError, ValueError):
+        return []
+    return [str(item) for item in value if str(item).strip()] if isinstance(value, list) else []
+
+
 DEFAULT_MEMBER_FIELDS = {
     "full_name": "",
     "team_name": "Club",
@@ -4393,7 +4401,8 @@ def _schema_tables() -> str:
       picture_url TEXT,
       jersey_number TEXT,
       city TEXT,
-      country TEXT
+      country TEXT,
+      former_names TEXT
     );
 
     CREATE TABLE IF NOT EXISTS member_aliases (
@@ -5054,8 +5063,8 @@ def _write_relational_state(connection: sqlite3.Connection, store: dict[str, Any
                 """
                 INSERT INTO members (
                   id, player_id, name, full_name, gender, age, date_of_birth, role, batting_style, bowling_style, picture, notes,
-                  phone, email, picture_url, jersey_number, city, country
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  phone, email, picture_url, jersey_number, city, country, former_names
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     member.get("id", ""),
@@ -5076,6 +5085,7 @@ def _write_relational_state(connection: sqlite3.Connection, store: dict[str, Any
                     member.get("jersey_number", ""),
                     member.get("city", ""),
                     member.get("country", ""),
+                    json.dumps([str(name) for name in member.get("former_names") or [] if str(name).strip()]) if member.get("former_names") else None,
                 ),
             )
             for alias in member.get("aliases", []):
@@ -5786,6 +5796,7 @@ def _read_relational_state(connection: sqlite3.Connection) -> dict[str, Any]:
             "date_of_birth": str(row["date_of_birth"] or "") if "date_of_birth" in row_keys else "",
             "city": str(row["city"] or "") if "city" in row_keys else "",
             "country": str(row["country"] or "") if "country" in row_keys else "",
+            "former_names": _json_list(row["former_names"]) if "former_names" in row_keys else [],
             "name": row["name"],
             "full_name": row["full_name"] or "",
             "gender": row["gender"] or "",
@@ -6547,6 +6558,8 @@ def _ensure_database_now() -> None:
             ("date_of_birth", "ALTER TABLE members ADD COLUMN date_of_birth TEXT"),
             ("city", "ALTER TABLE members ADD COLUMN city TEXT"),
             ("country", "ALTER TABLE members ADD COLUMN country TEXT"),
+            # Nov 28 2026: names the player had before a club admin renamed him (scorecards show his new name)
+            ("former_names", "ALTER TABLE members ADD COLUMN former_names TEXT"),
         ]:
             if column_name not in existing_columns:
                 connection.execute(ddl)

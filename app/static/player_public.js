@@ -112,7 +112,7 @@
       document.title = `${p.name || "Player"} · CricketClubApp`;
       const facts = [p.player_id ? `Player ID ${esc(p.player_id)}` : "", p.role ? esc(p.role) : "", p.batting_style ? esc(p.batting_style) : "", p.bowling_style ? esc(p.bowling_style) : ""].filter(Boolean).join(" · ");
       head.innerHTML = `
-        <h1 class="pm-title">${esc(p.name || "Player")}</h1>
+        <div class="cc-share-row"><h1 class="pm-title">${esc(p.name || "Player")}</h1>${window.CricketClubAppShare ? window.CricketClubAppShare.button() : ""}</div>
         ${p.full_name && p.full_name !== p.name ? `<p class="pm-info">${esc(p.full_name)}</p>` : ""}
         ${p.city || p.country ? `<p class="pm-info">📍 ${esc([p.city, p.country].filter(Boolean).join(", "))}</p>` : ""}
         ${facts ? `<p class="pm-info">${facts}</p>` : ""}

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+    <script src="/assets/zoom_lock.js?v=20261123a"></script>
+    <title>Register your club · CricketClubApp</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/assets/tailwind.css?v=20261030f" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261111tablealign" />
+    <link rel="stylesheet" href="/assets/live.css?v=20261030m" />
+    <link rel="stylesheet" href="/assets/signin.css?v=20261030m" />
+    <link rel="stylesheet" href="/assets/register.css?v=20261128a" />
+    <link rel="stylesheet" href="/assets/sports-system.css?v=20261030m" />
+    <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+  </head>
+  <!-- Nov 28 2026 (Amit: "Register your club asks for player details which is not correct. Player registration and
+       club registration is different"): the club and its admin's sign-in only. POST /api/auth/register-club.
+       README "Register your club". -->
+  <body class="public-auth-page signin-v2 register-v2">
+    <div data-public-header></div>
+    <div class="page-shell">
+      <section class="register-layout">
+        <div class="panel onboarding-panel register-form-panel signin-form-panel">
+          <div class="stack-card">
+            <div class="si-brand" aria-hidden="true">CC</div>
+            <p class="section-kicker">Register a club</p>
+            <h1 class="signin-title">Register your club</h1>
+            <p class="lede">Add your club to CricketCanClubs. You become its club admin: you add players, captains and fixtures. Players register themselves later and pick your club.</p>
+            <p class="rg-switch"><a href="/register">Joining a club as a player? Register as a player →</a></p>
+            <div id="rcStatus" class="status-banner" hidden></div>
+            <form id="rcForm" class="form-grid si-form" novalidate>
+              <fieldset class="rg-step">
+                <legend><span class="rg-num">1</span> Your club</legend>
+                <label class="si-field rg-full" for="rcClubName">
+                  <span class="si-label">Club name</span>
+                  <span class="si-input rg-plain"><input id="rcClubName" type="text" placeholder="e.g. Heartlake Cricket Club" autocomplete="organization" required /></span>
+                </label>
+                <label class="si-field rg-full" for="rcShortName">
+                  <span class="si-label">Short name <small>(optional - how it is written on scorecards, e.g. HCC)</small></span>
+                  <span class="si-input rg-plain"><input id="rcShortName" type="text" placeholder="e.g. HCC" maxlength="40" /></span>
+                </label>
+                <div class="rg-row">
+                  <label class="si-field" for="rcCity">
+                    <span class="si-label">City</span>
+                    <span class="si-input rg-plain"><input id="rcCity" type="text" placeholder="e.g. Brampton" autocomplete="address-level2" required /></span>
+                  </label>
+                  <label class="si-field" for="rcCountry">
+                    <span class="si-label">Country</span>
+                    <span class="si-input rg-plain"><input id="rcCountry" type="text" value="Canada" autocomplete="country-name" required /></span>
+                  </label>
+                </div>
+                <label class="si-field rg-full" for="rcGround">
+                  <span class="si-label">Home ground <small>(optional)</small></span>
+                  <span class="si-input rg-plain"><input id="rcGround" type="text" placeholder="e.g. Chinguacousy Park" /></span>
+                </label>
+                <span class="si-hint">Club names are matched ignoring case, so a club already on CricketCanClubs can't be added twice.</span>
+              </fieldset>
+
+              <fieldset class="rg-step">
+                <legend><span class="rg-num">2</span> Club admin sign-in</legend>
+                <p class="si-hint rg-hint">The person who manages the club on the app. Each club can have up to two club admins.</p>
+                <label class="si-field rg-full" for="rcAdminName">
+                  <span class="si-label">Your name</span>
+                  <span class="si-input rg-plain"><input id="rcAdminName" type="text" placeholder="e.g. Amit Sethi" autocomplete="name" required /></span>
+                </label>
+                <div class="rg-row">
+                  <label class="si-field" for="rcMobile">
+                    <span class="si-label">Mobile</span>
+                    <span class="si-input rg-plain"><input id="rcMobile" type="tel" placeholder="4165550123" autocomplete="tel" /></span>
+                  </label>
+                  <label class="si-field" for="rcEmail">
+                    <span class="si-label">Email</span>
+                    <span class="si-input rg-plain"><input id="rcEmail" type="email" placeholder="you@email.com" autocomplete="email" /></span>
+                  </label>
+                </div>
+                <span class="si-hint rg-hint">Add a mobile number or an email (or both). You'll use it to sign in.</span>
+                <label class="si-field rg-full" for="rcPassword">
+                  <span class="si-label">Password</span>
+                  <span class="si-input rg-plain"><input id="rcPassword" type="password" placeholder="Create a password" autocomplete="new-password" required /><button type="button" class="si-toggle" id="rcPasswordToggle" aria-label="Show password" aria-pressed="false">Show</button></span>
+                </label>
+                <label class="rg-check" for="rcAlsoPlayer">
+                  <input id="rcAlsoPlayer" type="checkbox" />
+                  <span>I also play for this club (add me to the club's players)</span>
+                </label>
+              </fieldset>
+
+              <button class="primary-button wide si-submit" type="submit">Register club</button>
+            </form>
+            <div class="si-divider"><span>Already have an account?</span></div>
+            <a class="primary-link auth-cta-link secondary wide si-register" href="/signin">Sign in</a>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script src="/assets/public_header.js?v=20261127a"></script>
+    <script src="/assets/register_club.js?v=20261128a"></script>
+  </body>
+</html>

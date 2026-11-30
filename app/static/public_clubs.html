@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="/assets/styles.css?v=20261111tablealign" />
     <link rel="stylesheet" href="/assets/live.css?v=20261030m" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261030m" />
-    <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+    <link rel="stylesheet" href="/assets/report_type.css?v=20261129a" />
   </head>
   <body class="public-fixtures-page">
     <main class="page-shell fixtures-shell">
@@ -23,12 +23,13 @@
 
       <section class="panel onboarding-panel fixtures-hero-panel">
         <div class="stack-card fixtures-hero-card">
-          <div class="panel-head compact-head fixtures-hero-head">
+          <div class="panel-head cc-share-row compact-head fixtures-hero-head">
             <div>
               <p class="section-kicker">Clubs</p>
               <h1 class="fixtures-title">Cricket clubs across Canada</h1>
               <p class="lede">Browse the clubs on Cricket Canada Clubs. Sign in to see your own clubs, stats, and availability.</p>
             </div>
+            <button type="button" class="cc-share" data-share>🔗 Share</button>
           </div>
           <div class="summary-grid fixtures-summary-grid">
             <article class="summary-card"><span>Clubs</span><strong id="publicClubsCount">--</strong></article>
@@ -50,12 +51,13 @@
           <div id="publicClubsList" class="fixtures-grid"></div>
           <div class="live-cta-row public-clubs-cta">
             <a class="live-action primary" href="/signin">Sign in</a>
-            <a class="live-action secondary" href="/register?club=new">Register your club</a>
+            <a class="live-action secondary" href="/register-club">Register your club</a>
           </div>
         </div>
       </section>
     </main>
     <script src="/assets/public_header.js?v=20261127a"></script>
+    <script src="/assets/share.js?v=20261129a"></script>
     <script src="/assets/public_clubs.js"></script>
   </body>
 </html>

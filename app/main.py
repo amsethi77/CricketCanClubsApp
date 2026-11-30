@@ -4291,6 +4291,46 @@ def _seed_learned_examples() -> int:
     return saved
 
 
+def _repair_earlier_renames() -> None:
+    """Nov 28 2026: players renamed before this fix (e.g. Nihal -> Raman) lost the link to the cards that show their
+    old name. The audit log has every rename (player.update before_name -> after_name): the old name becomes an alias
+    and a former name, and his live-scored matches are renamed - once (nothing changes when already done)."""
+    try:
+        with _auth_connection() as connection:
+            rows = connection.execute(
+                "SELECT entity_id, details_json FROM app_audit_log WHERE action = 'player.update' ORDER BY id"
+            ).fetchall()
+    except Exception:
+        logger.exception("Audit log not read for earlier renames")
+        return
+    renames: list[tuple[str, str, str]] = []
+    for row in rows:
+        try:
+            details = json.loads(row["details_json"] or "{}")
+        except ValueError:
+            continue
+        before, after = str(details.get("before_name") or "").strip(), str(details.get("after_name") or "").strip()
+        if before and after and before.lower() != after.lower():
+            renames.append((str(row["entity_id"] or ""), before, after))
+    if not renames:
+        return
+    with _store_write_lock():
+        store = load_store()
+        members = {str(member.get("id") or ""): member for member in store.get("members", []) or [] if isinstance(member, dict)}
+        changed = False
+        for member_id, before, after in renames:
+            member = members.get(member_id)
+            if not member or before.lower() in {str(name).strip().lower() for name in member.get("former_names") or []}:
+                continue
+            if any(str(other.get("name") or "").strip().lower() == before.lower() for other in members.values() if other is not member):
+                continue  # another player has that name now: don't link his cards to this one
+            _rename_member_everywhere(store, before, str(member.get("name") or after), member)
+            changed = True
+            logger.info("Earlier rename repaired: %s -> %s", before, member.get("name"))
+        if changed:
+            save_store(store)
+
+
 @app.on_event("startup")
 def startup_tasks() -> None:
     ensure_auth_schema()
@@ -4300,6 +4340,7 @@ def startup_tasks() -> None:
             save_store(halves_store)
     except Exception:
         logger.exception("Joining published halves failed")
+    _repair_earlier_renames()
     _refresh_player_stats_once()
     # Nov 5 2026: clubs from played games are registered BEFORE the first request. Doing it in a background thread
     # could save an older copy of the data over a change a request had just saved.
@@ -7129,17 +7170,55 @@ def _member_public_key(member: dict[str, Any]) -> str:
 
 
 def _link_card_players(store: dict[str, Any], card: dict[str, Any]) -> dict[str, Any]:
+    """Each name on the card -> the registered player (player_key). Nov 28 2026 (Dhruvika: "I updated Player's name
+    from Nihal to Raman but his name is still showing Nihal in the scorecard ... they don't take player id"): a linked
+    name is SHOWN as the player's current name (what the card says stays in written_name and in the stored card),
+    also inside How out ("c Nihal b Harsh" -> "c Raman b Harsh"), captains and man of the match."""
+    renamed: dict[str, str] = {}
     for innings in card.get("innings") or []:
         if not isinstance(innings, dict):
             continue
         for key, team in (("batting", innings.get("team")), ("bowling", innings.get("bowling_team"))):
             for row in innings.get(key) or []:
-                if not isinstance(row, dict) or row.get("player_key"):
+                if not isinstance(row, dict):
                     continue
-                member = _member_for_card_name(store, row.get("name"), team)
-                if member and _member_public_key(member):
-                    row["player_key"] = _member_public_key(member)
+                member = None
+                if not row.get("player_key"):
+                    member = _member_for_card_name(store, row.get("name"), team)
+                    if member and _member_public_key(member):
+                        row["player_key"] = _member_public_key(member)
+                    else:
+                        member = None
+                if member is None:
+                    continue
+                written = " ".join(str(row.get("name") or "").split())
+                current = " ".join(str(member.get("name") or "").split())
+                # only a renamed player (his old name is now an alias): other spellings keep what the card says
+                if written and current and written.lower() != current.lower() and written.lower() in _former_names(member):
+                    row.setdefault("written_name", written)
+                    row["name"] = current
+                    renamed[written] = current
+    if renamed:
+        pattern = re.compile(r"(?<![\w])(" + "|".join(re.escape(name) for name in sorted(renamed, key=len, reverse=True)) + r")(?![\w])", re.IGNORECASE)
+        swap = lambda text: pattern.sub(lambda found: renamed.get(next((k for k in renamed if k.lower() == found.group(1).lower()), found.group(1)), found.group(1)), text)
+        for innings in card.get("innings") or []:
+            for row in (innings.get("batting") or []) if isinstance(innings, dict) else []:
+                if isinstance(row, dict) and isinstance(row.get("dismissal"), str):
+                    row["dismissal"] = swap(row["dismissal"])
+            if isinstance(innings, dict) and isinstance(innings.get("did_not_bat"), list):
+                innings["did_not_bat"] = [swap(str(name)) for name in innings["did_not_bat"]]
+        for key in ("man_of_match", "man_of_match_auto"):
+            if isinstance(card.get(key), str):
+                card[key] = swap(card[key])
+        for captain in card.get("captains") or []:
+            if isinstance(captain, dict) and isinstance(captain.get("name"), str):
+                captain["name"] = swap(captain["name"])
     return card
+
+
+def _former_names(member: dict[str, Any]) -> set[str]:
+    """The names this player had before he was renamed (lower case)."""
+    return {str(name).strip().lower() for name in member.get("former_names") or [] if str(name).strip()}
 
 
 # Nov 16 2026 (Amit: "In the scorecards, make sure we have the icon shown besides the player names - captain, vc, wk,
@@ -8504,7 +8583,9 @@ def _player_season_availability(user_id: int, club_id: str) -> dict[str, str]:
 
 
 @app.get("/register")
-def register_page() -> FileResponse:
+def register_page(request: Request) -> Response:
+    if request.query_params.get("club") == "new" or request.query_params.get("mode") == "club":
+        return RedirectResponse("/register-club", status_code=303)  # Nov 28 2026: club registration has its own page
     return _page_response("register.html")
 
 
@@ -9337,6 +9418,102 @@ def auth_roles() -> dict[str, Any]:
     ensure_auth_schema()
     with _auth_connection() as connection:
         return {"roles": _role_catalog(connection)}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Nov 28 2026 (Amit: "Register your club asks for player details which is not correct. Player registration and club
+# registration is different"): /register-club asks for the CLUB (name, short name, city, country, home ground) and
+# the club admin's sign-in (name, mobile / email, password) - no date of birth, aliases or player profile. The admin
+# is only added to the club's players when he ticks "I also play for this club". README "Register your club".
+# ---------------------------------------------------------------------------------------------------------------
+class ClubRegisterRequest(BaseModel):
+    club_name: str
+    club_short_name: str = ""
+    club_city: str = ""
+    club_country: str = ""
+    home_ground: str = ""
+    admin_name: str
+    mobile: str = ""
+    email: str = ""
+    password: str
+    also_player: bool = False
+
+
+@app.post("/api/auth/register-club")
+def register_club(request: ClubRegisterRequest, response: Response) -> dict[str, Any]:
+    ensure_auth_schema()
+    club_name = " ".join(str(request.club_name or "").split())[:80]
+    city = " ".join(str(request.club_city or "").split())[:80]
+    country = " ".join(str(request.club_country or "").split())[:80]
+    admin_name = " ".join(str(request.admin_name or "").split())[:80]
+    mobile = "".join(filter(str.isdigit, str(request.mobile or "")))
+    email = str(request.email or "").strip().lower()
+    if not club_name or not city or not country:
+        raise HTTPException(status_code=400, detail="Enter the club's name, city and country.")
+    if not admin_name:
+        raise HTTPException(status_code=400, detail="Enter your name (the club admin).")
+    if not mobile and not email:
+        raise HTTPException(status_code=400, detail="Add a mobile number or an email - you'll use it to sign in.")
+    if mobile and len(mobile) < 10:
+        raise HTTPException(status_code=400, detail="That mobile number is too short.")
+    if email and "@" not in email:
+        raise HTTPException(status_code=400, detail="That email address doesn't look right.")
+    if len(str(request.password or "").strip()) < 4:
+        raise HTTPException(status_code=400, detail="The password must be at least 4 characters.")
+    store = load_store()
+    existing_club = _find_club_by_name(store, club_name) or (_find_club_by_name(store, request.club_short_name) if str(request.club_short_name or "").strip() else None)
+    if existing_club:
+        raise HTTPException(status_code=409, detail=f"{existing_club.get('name') or club_name} is already registered. Ask its club admin to add you, or register as a player and pick it.")
+    with _auth_connection() as connection:
+        if connection.execute("SELECT 1 FROM app_users WHERE (mobile = ? AND ? <> '') OR (email = ? AND ? <> '')", (mobile, mobile, email, email)).fetchone():
+            raise HTTPException(status_code=409, detail="An account with this mobile number or email already exists. Sign in first; the superadmin can then make you the admin of your new club.")
+    with _store_write_lock():
+        store = load_store()
+        club, created = _create_club_record(store, club_name, city, country, about="Registered by its club admin")
+        if not created:
+            raise HTTPException(status_code=409, detail=f"{club.get('name') or club_name} is already registered.")
+        club["short_name"] = " ".join(str(request.club_short_name or "").split())[:40] or club["name"]
+        club["home_ground"] = " ".join(str(request.home_ground or "").split())[:120]
+        member = None
+        if request.also_player:
+            member = {
+                "id": str(uuid.uuid4()), "player_id": "", "name": admin_name, "normalized_name": normalize_name(admin_name),
+                "full_name": admin_name, "aliases": [], "role": "", "city": city, "country": country, "created_at": now_iso(),
+            }
+            store.setdefault("members", []).append(member)
+            _attach_creator_to_club(store, club, member)
+        save_store(store)
+    if member is not None:
+        member = next((item for item in load_store().get("members", []) or [] if str(item.get("id") or "") == member["id"]), member)
+    club_id = str(club.get("id") or "")
+    token = secrets.token_urlsafe(24)
+    with _auth_connection() as connection:
+        cursor = connection.execute(
+            "INSERT INTO app_users (display_name, mobile, email, password_hash, role, member_id, player_id, primary_club_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (admin_name, mobile or None, email or None, _password_hash(str(request.password).strip()), "club_admin",
+             (member or {}).get("id"), str((member or {}).get("player_id") or ""), club_id, now_iso()),
+        )
+        user_id = int(cursor.lastrowid)
+        connection.execute(
+            "INSERT INTO app_user_club_roles (user_id, club_id, role_name, created_at) VALUES (?, ?, 'club_admin', ?) ON CONFLICT(user_id, club_id, role_name) DO UPDATE SET created_at = excluded.created_at",
+            (user_id, club_id, now_iso()),
+        )
+        connection.execute("INSERT INTO app_auth_sessions (token, user_id, current_club_id, created_at) VALUES (?, ?, ?, ?)", (token, user_id, club_id, now_iso()))
+        user_row = connection.execute("SELECT * FROM app_users WHERE id = ?", (user_id,)).fetchone()
+    _set_auth_cookies(response, token, club_id)
+    _audit_event("club.register", "club", club_id, actor=user_row, club_id=club_id, club_name=str(club.get("name") or ""),
+                 details={"admin": admin_name, "also_player": bool(request.also_player), "city": city, "country": country}, source="api")
+    return {
+        "message": f"{club.get('name')} is registered and you are its club admin.",
+        "token": token,
+        "club": {"id": club_id, "name": club.get("name"), "short_name": club.get("short_name"), "city": city, "country": country},
+        "user": _auth_user_payload(user_row, club_id),
+    }
+
+
+@app.get("/register-club")
+def register_club_page() -> FileResponse:
+    return _page_response("register_club.html")
+
 
 @app.post("/api/auth/register")
 def register(request: RegisterRequest, response: Response) -> dict[str, Any]:
@@ -10672,6 +10849,61 @@ def save_player_season_availability(
     return player_availability_data(x_auth_token)
 
 
+def _member_match_history(store: dict[str, Any], member: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every published scorecard and scored match the player is on (newest first): date, source, the team he played
+    for, the opponent, his runs / balls, wickets, catches and the result, with a link to the scorecard."""
+    key = _member_public_key(member)
+    if not key:
+        return []
+    history: list[dict[str, Any]] = []
+    cards = _public_memo("public-scorecards-linked", store, lambda current: [_link_card_players(current, card) for card in _public_scorecards(current)])
+    for card in cards:
+        teams = [str(team or "") for team in card.get("teams") or [] if str(team or "")]
+        own_team = ""
+        batting = bowling = None
+        for innings in card.get("innings") or []:
+            if not isinstance(innings, dict):
+                continue
+            for row in innings.get("batting") or []:
+                if isinstance(row, dict) and row.get("player_key") == key:
+                    batting = row
+                    own_team = own_team or str(innings.get("team") or "")
+            for row in innings.get("bowling") or []:
+                if isinstance(row, dict) and row.get("player_key") == key:
+                    bowling = row
+                    own_team = own_team or str(innings.get("bowling_team") or "")
+        fielding = _member_match_fielding(store, key, card)
+        if not (batting or bowling or fielding.get("catches") or fielding.get("run_outs")):
+            continue
+        if not own_team:
+            clubs = {normalize_name(str(link.get("club_name") or "")) for link in member.get("club_memberships", []) or [] if isinstance(link, dict)}
+            own_team = next((team for team in teams if normalize_name(team) in clubs), "")
+        opponent = next((team for team in teams if own_team and not _same_team_name(team, own_team)), "") if own_team else ""
+        card_id = str(card.get("id") or "")
+        history.append({
+            "id": card_id,
+            "url": f"/scorecards/{card_id}",
+            "match_code": _match_code(card_id),
+            "source": "live score" if card_id.startswith("f-") else "scorecard",
+            "date": str(card.get("date") or ""),
+            "season_year": str(card.get("date") or "")[:4],
+            "club_name": own_team,
+            "opponent": opponent or " v ".join(teams),
+            "runs": batting.get("runs") if batting else None,
+            "balls": batting.get("balls") if batting else None,
+            "not_out": bool(batting.get("not_out")) if batting else False,
+            "batted": bool(batting) and batting.get("runs") is not None,
+            "wickets": int(bowling.get("wickets") or 0) if bowling else None,
+            "overs": str(bowling.get("overs") or "") if bowling else "",
+            "runs_conceded": bowling.get("runs") if bowling else None,
+            "catches": int(fielding.get("catches") or 0),
+            "run_outs": int(fielding.get("run_outs") or 0),
+            "result": str(card.get("result") or ""),
+        })
+    history.sort(key=lambda item: (item["date"], item["id"]), reverse=True)
+    return history
+
+
 @app.get("/api/player/profile-data")
 def player_profile_data(x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
     user_row, current_club_id = _auth_user_from_token(x_auth_token)
@@ -10731,118 +10963,11 @@ def player_profile_data(x_auth_token: str | None = Header(default=None)) -> dict
     club_stats = [row for row in club_rows_all if _matches_member(row)]
     club_stats.sort(key=lambda row: (str(row.get("club_name") or ""), str(row.get("player_name") or "")))
 
-    recent_history_by_key: dict[str, dict[str, Any]] = {}
-    seen_archive_keys: set[str] = set()
-    for archive in sorted(canonical_archive_uploads(store.get("archive_uploads", []) or []), key=lambda item: str(item.get("archive_date") or item.get("date") or ""), reverse=True):
-        archive_key = "|".join(
-            str(value or "").strip().lower()
-            for value in (
-                archive.get("family_key"),
-                archive.get("id"),
-                archive.get("archive_id"),
-                archive.get("file_hash"),
-                archive.get("archive_date") or archive.get("date"),
-                archive.get("club_id"),
-                archive.get("club_name"),
-            )
-            if str(value or "").strip()
-        )
-        if archive_key and archive_key in seen_archive_keys:
-            continue
-        if archive_key:
-            seen_archive_keys.add(archive_key)
-        archive_status = str(archive.get("status") or "").strip().lower()
-        if archive_status.startswith("pending"):
-            continue
-        archive_rows_by_key: dict[str, dict[str, Any]] = {}
-        def _add_archive_row(performance: dict[str, Any], fallback_note: str = "") -> None:
-            player_key = str(performance.get("player_name") or "").strip().lower()
-            if player_key not in member_aliases:
-                return
-            row = {
-                "source": "archive",
-                "date": str(archive.get("archive_date") or archive.get("date") or ""),
-                "season_year": str(archive.get("archive_year") or archive.get("season_year") or ""),
-                "club_name": str(archive.get("club_name") or club.get("name") or ""),
-                "opponent": str(
-                    archive.get("match", {}).get("teams", {}).get("team_2")
-                    or archive.get("opponent")
-                    or "TBD"
-                ),
-                "status": str(archive.get("status") or ""),
-                "result": str(archive.get("validation", {}).get("expected_result") or archive.get("result") or ""),
-                "runs": int(performance.get("runs") or 0),
-                "balls": int(performance.get("balls") or 0),
-                "wickets": int(performance.get("wickets") or 0),
-                "catches": int(performance.get("catches") or 0),
-                "player_name": str(performance.get("player_name") or "").strip().lower(),
-                "notes": str(performance.get("notes") or fallback_note or ""),
-            }
-            row_key = "|".join(
-                [
-                    row["date"],
-                    row["club_name"],
-                    row["opponent"],
-                    row["player_name"],
-                    str(row["runs"]),
-                    str(row["balls"]),
-                    str(row["wickets"]),
-                    str(row["catches"]),
-                ]
-            )
-            if row_key not in archive_rows_by_key:
-                archive_rows_by_key[row_key] = row
-        performances = [
-            performance
-            for performance in archive.get("suggested_performances", []) or []
-            if str(performance.get("player_name") or "").strip().lower() in member_aliases
-        ]
-        if performances:
-            source_rows = performances
-        else:
-            try:
-                review_template = json.loads(str(archive.get("review_template_json") or "{}"))
-            except Exception:
-                review_template = {}
-            batting_rows: list[dict[str, Any]] = []
-            for inning in review_template.get("innings", []) or []:
-                for batting in inning.get("batting", []) or []:
-                    candidate_name = str((batting.get("player") or {}).get("name") or batting.get("player_name") or "").strip().lower()
-                    if candidate_name and candidate_name in member_aliases:
-                        batting_rows.append(
-                            {
-                                "player_name": candidate_name,
-                                "runs": int(batting.get("runs") or 0),
-                                "balls": int(batting.get("balls") or 0),
-                                "wickets": int(batting.get("wickets") or 0),
-                                "catches": int(batting.get("catches") or 0),
-                                "notes": "Verified archive scorecard",
-                            }
-                    )
-            source_rows = batting_rows
-        if not source_rows:
-            continue
-        for performance in source_rows:
-            _add_archive_row(performance, archive.get("status") or "Reviewed archive scorecard")
-        for row in archive_rows_by_key.values():
-            key = "|".join(
-                str(value or "").strip().lower()
-                for value in (
-                    row.get("date"),
-                    row.get("club_name"),
-                    row.get("opponent"),
-                    row.get("player_name"),
-                )
-                if str(value or "").strip()
-            )
-            if key and key not in recent_history_by_key:
-                recent_history_by_key[key] = row
-
-    recent_history = sorted(
-        recent_history_by_key.values(),
-        key=lambda item: str(item.get("date") or ""),
-        reverse=True,
-    )
+    # Nov 28 2026 (Dhruvika: "Match history not showing all the matches and opponent show tbd"): the history was
+    # built from uploaded scorecards only (live-scored matches were missing), the opponent was read from a field
+    # uploads don't have (so always "TBD"), and only 20 rows were kept. Now every published scorecard and scored
+    # match he played in, with the team he played for, the opponent, his batting, bowling and catches.
+    recent_history = _member_match_history(store, member) if member else []
     return {
         "user": _auth_user_payload(user_row, current_club_id),
         "club": club,
@@ -10851,7 +10976,7 @@ def player_profile_data(x_auth_token: str | None = Header(default=None)) -> dict
         "summary_stats": summary_stats,
         "year_stats": year_stats,
         "club_stats": club_stats,
-        "recent_history": recent_history[:20],
+        "recent_history": recent_history,
         "bowling": _member_bowling_breakdown(store, member) if member else {"summary": _bowling_summary(_new_bowling_acc()), "years": [], "clubs": []},
     }
 
@@ -12036,20 +12161,7 @@ def update_member(member_id: str, request: MemberUpdateRequest, x_auth_token: st
     for key, value in updates.items():
         member[key] = value
     if member.get("name") != previous_name:
-        for fixture in store.get("fixtures", []):
-            statuses = fixture.get("availability_statuses", {})
-            notes = fixture.get("availability_notes", {})
-            if previous_name in statuses:
-                statuses[member["name"]] = statuses.pop(previous_name)
-            if previous_name in notes:
-                notes[member["name"]] = notes.pop(previous_name)
-            for performance in fixture.get("performances", []):
-                if performance.get("player_name") == previous_name:
-                    performance["player_name"] = member["name"]
-        for upload in store.get("archive_uploads", []):
-            for performance in upload.get("suggested_performances", []):
-                if performance.get("player_name") == previous_name:
-                    performance["player_name"] = member["name"]
+        _rename_member_everywhere(store, previous_name, member["name"], member)  # Nov 28 2026: old name kept as alias
 
     save_store(store)
     club = _selected_club(store, current_club_id)
@@ -13106,10 +13218,26 @@ def _member_edit_view(member: dict[str, Any]) -> dict[str, Any]:
     return view
 
 
-def _rename_member_everywhere(store: dict[str, Any], previous_name: str, new_name: str) -> None:
-    """A player's short name changed: availability, live performances and scorecard rows follow (as the old edit did)."""
+def _rename_member_everywhere(store: dict[str, Any], previous_name: str, new_name: str, member: dict[str, Any] | None = None) -> int:
+    """A player's short name changed: availability, live performances and scorecard rows follow (as the old edit did).
+    Nov 28 2026 (Dhruvika: "I updated Player's name from Nihal to Raman but his name is still showing Nihal in the
+    scorecard ... they don't take player id"): the old name is kept as an alias (so every card that says "Nihal" stays
+    linked to this player and his stats), live-scored matches of his club are renamed ball by ball (only on his side:
+    his batting innings and his team's bowling), with the line-ups, captains and man of the match; uploaded scorecards
+    keep what is written on the photo (evidence) and are SHOWN with his current name (_link_card_players).
+    Returns how many places in scored matches were changed."""
     if not previous_name or previous_name == new_name:
-        return
+        return 0
+    old_key = previous_name.strip().lower()
+    if member is not None:
+        aliases = [str(item).strip() for item in member.get("aliases") or [] if str(item).strip()]
+        if old_key != new_name.strip().lower() and old_key not in {alias.lower() for alias in aliases}:
+            aliases.append(previous_name.strip())
+        member["aliases"] = [alias for alias in aliases if alias.lower() != new_name.strip().lower()]
+        former = [str(name).strip() for name in member.get("former_names") or [] if str(name).strip() and str(name).strip().lower() != new_name.strip().lower()]
+        if old_key not in {name.lower() for name in former}:
+            former.append(previous_name.strip())
+        member["former_names"] = former[-10:]
     for fixture in store.get("fixtures", []) or []:
         for key in ("availability_statuses", "availability_notes"):
             values = fixture.get(key) or {}
@@ -13122,6 +13250,58 @@ def _rename_member_everywhere(store: dict[str, Any], previous_name: str, new_nam
         for performance in upload.get("suggested_performances", []) or []:
             if performance.get("player_name") == previous_name:
                 performance["player_name"] = new_name
+    if member is None:
+        return 0
+    changed = 0
+    for fixture in store.get("fixtures", []) or []:
+        if not isinstance(fixture, dict):
+            continue
+        home = str(fixture.get("club_name") or "").strip()
+        away = str(fixture.get("opponent") or "").strip()
+        home_mine = member_in_club(member, str(fixture.get("club_id") or ""), home)
+        away_club = _scorecard_team_club(store, away) if away else None
+        away_mine = bool(away_club) and member_in_club(member, str(away_club.get("id") or ""), str(away_club.get("name") or ""))
+        if home_mine == away_mine:
+            continue  # not his club's match, or he is on both clubs' lists (can't tell his side)
+        side_team = home if home_mine else away
+        for innings in ((fixture.get("scorebook") or {}).get("innings") or []):
+            if not isinstance(innings, dict):
+                continue
+            batting = _same_team_name(innings.get("batting_team"), side_team)
+            bowling = _same_team_name(innings.get("bowling_team"), side_team)
+            keys = ("striker", "non_striker", "wicket_player", "new_batter") if batting else ("bowler", "fielder") if bowling else ()
+            for ball in innings.get("balls") or []:
+                for key in keys:
+                    if str(ball.get(key) or "").strip().lower() == old_key:
+                        ball[key] = new_name
+                        changed += 1
+            for slot_key in (("batters",) if batting else ("bowlers",) if bowling else ()):
+                for slot in innings.get(slot_key) or []:
+                    if isinstance(slot, dict) and str(slot.get("player_name") or "").strip().lower() == old_key:
+                        slot["player_name"] = new_name
+                        changed += 1
+        match_id = str(fixture.get("id") or "")
+        lineups = _match_lineups(match_id) if match_id else {}
+        side = "club" if home_mine else "opponent"
+        if lineups and any(str(name).strip().lower() == old_key for name in lineups.get(side) or []):
+            lineups[side] = [new_name if str(name).strip().lower() == old_key else name for name in lineups.get(side) or []]
+            roles = (lineups.get("roles") or {}).get(side) or {}
+            for role, name in list(roles.items()):
+                if str(name or "").strip().lower() == old_key:
+                    roles[role] = new_name
+            if str(lineups.get("man_of_match") or "").strip().lower() == old_key:
+                lineups["man_of_match"] = new_name
+            try:
+                with _auth_connection() as connection:
+                    _ensure_extra_match_tables(connection)
+                    connection.execute(
+                        "UPDATE app_match_lineups SET lineups_json = ?, updated_at = ? WHERE match_id = ?",
+                        (json.dumps({"club": lineups.get("club") or [], "opponent": lineups.get("opponent") or [], "roles": lineups.get("roles") or {}, "man_of_match": lineups.get("man_of_match") or ""}), now_iso(), match_id),
+                    )
+                changed += 1
+            except Exception:
+                logger.exception("Line-ups of %s not renamed", match_id)
+    return changed
 
 
 def _member_edit_clubs(user_row: sqlite3.Row, store: dict[str, Any], member: dict[str, Any]) -> list[dict[str, Any]]:
@@ -13192,7 +13372,9 @@ def save_member_profile_for_edit(club_id: str, member_id: str, request: MemberEd
         for key in changed:
             member[key] = clean[key]
         if "name" in changed:
-            _rename_member_everywhere(store, previous_name, member["name"])
+            _rename_member_everywhere(store, previous_name, member["name"], member)
+            if "aliases" not in changed:
+                changed.append("aliases")
         if changed:
             save_store(store)
     if changed:
@@ -15917,7 +16099,7 @@ def public_muse(request: PublicMuseRequest, x_auth_token: str | None = Header(de
         clubs = [str(club.get("name") or "") for club in store.get("clubs", []) or [] if club.get("name")]
         return reply(
             f"{len(clubs)} clubs are on Cricket Canada Clubs: " + ", ".join(sorted(clubs, key=str.lower)) + ".",
-            [{"label": "Browse clubs", "href": "/clubs"}, {"label": "Register your club", "href": "/register?club=new"}],
+            [{"label": "Browse clubs", "href": "/clubs"}, {"label": "Register your club", "href": "/register-club"}],
             "clubs",
         )
 

@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="/assets/styles.css?v=20261111tablealign" />
     <link rel="stylesheet" href="/assets/live.css?v=20261030m" />
     <link rel="stylesheet" href="/assets/signin.css?v=20261030m" />
-    <link rel="stylesheet" href="/assets/register.css?v=20261125a" />
+    <link rel="stylesheet" href="/assets/register.css?v=20261128a" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261030m" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
   </head>
@@ -29,9 +29,9 @@
             <p class="section-kicker" id="registerKicker">Register</p>
             <h1 class="signin-title" id="registerTitle">Create your account</h1>
             <p class="lede" id="registerLede">Join as a player or club admin. It takes about a minute.</p>
-            <!-- Nov 25 2026 (Dhruvika: "Register club open player registration page and not club registration"):
-                 /register?club=new is the club registration (register.js); each page links to the other -->
-            <p class="rg-switch" id="registerSwitch"><a href="/register?club=new">New club? Register your club →</a></p>
+            <!-- Nov 28 2026 (Amit: "Player registration and club registration is different"): clubs register on their
+                 own page, /register-club; each page links to the other -->
+            <p class="rg-switch" id="registerSwitch"><a href="/register-club">New club? Register your club →</a></p>
             <div id="registerStatus" class="status-banner" hidden></div>
             <form id="registerForm" class="form-grid si-form">
               <fieldset class="rg-step">
@@ -109,7 +109,8 @@
                     <select id="registerMember" class="rg-select"></select>
                   </label>
                 </div>
-                <details class="si-quick rg-full" id="registerNewClub">
+                <p class="si-hint rg-full rg-club-missing">Your club isn't in the list? Its club admin registers it first: <a href="/register-club">Register your club →</a></p>
+                <details class="si-quick rg-full" id="registerNewClub" hidden>
                   <summary>Can't find your club? Add it</summary>
                   <div class="rg-newclub">
                     <label class="si-field rg-full" for="registerNewClubName">
@@ -156,6 +157,6 @@
     <script src="/assets/public_header.js?v=20261127a"></script>
     <script src="/assets/multipage.js?v=20261123a"></script>
     <!-- Nov 14 2026: the roles are written in the page (no "Loading roles..."); register.js loads clubs and players once -->
-    <script src="/assets/register.js?v=20261125a"></script>
+    <script src="/assets/register.js?v=20261128a"></script>
   </body>
 </html>

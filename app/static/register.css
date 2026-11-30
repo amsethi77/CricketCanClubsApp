@@ -134,3 +134,34 @@ html body.register-v2 .register-form-panel .si-quick {
   border: 0;
   padding: 0;
 }
+
+/* Nov 28 2026: /register-club - "I also play for this club" */
+.rg-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 0.95rem;
+  color: #142033;
+  cursor: pointer;
+}
+
+.rg-check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex: 0 0 auto;
+}
+
+.rg-club-missing a {
+  color: #d61f45;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* Nov 28 2026: the page title of Register / Register your club was forced down to ~11 px by the shared heading rule */
+html body.register-v2 .register-layout h1.signin-title {
+  font-size: clamp(1.4rem, 1.15rem + 1vw, 1.9rem) !important;
+  line-height: 1.15 !important;
+  margin: 2px 0 6px;
+}

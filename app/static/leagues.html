@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="/assets/styles.css?v=20261114a" />
     <link rel="stylesheet" href="/assets/live.css?v=20261030m" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261030m" />
-    <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+    <link rel="stylesheet" href="/assets/report_type.css?v=20261129a" />
   </head>
   <body class="public-rankings-page leagues-page">
     <!-- Nov 10 2026 (Amit): leagues / series with groups A, B, C. README "Leagues and series". -->
@@ -23,8 +23,13 @@
       <div data-public-header></div>
       <section class="panel onboarding-panel fixtures-hero-panel">
         <div class="stack-card fixtures-hero-card">
-          <p class="section-kicker sports-subtitle">Leagues</p>
-          <h1 class="fixtures-title sports-title">Leagues and series</h1>
+          <div class="cc-share-row">
+            <div>
+              <p class="section-kicker sports-subtitle">Leagues</p>
+              <h1 class="fixtures-title sports-title">Leagues and series</h1>
+            </div>
+            <button type="button" class="cc-share" data-share>🔗 Share</button>
+          </div>
           <p class="lede">Points table for each group: win 2, tie or no result 1, loss 0. Teams level on points are split by net run rate (NRR).</p>
         </div>
       </section>
@@ -47,6 +52,7 @@
       </section>
     </main>
     <script src="/assets/public_header.js?v=20261127a"></script>
+    <script src="/assets/share.js?v=20261129a"></script>
     <script src="/assets/leagues.js?v=20261115a"></script>
   </body>
 </html>

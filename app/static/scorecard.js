@@ -79,7 +79,7 @@
     const info = [sc.title, sc.match_type, sc.overs_limit ? `${sc.overs_limit} overs` : "", sc.venue, sc.date_label].filter(Boolean).map(escapeHtml).join(", ");
     const [first, second] = sc.innings;
     return `
-      <div class="pm-head-top">${sc.result ? '<span class="pm-state done">RESULT</span>' : '<span class="pm-state">SCORECARD</span>'}</div>
+      <div class="pm-head-top">${sc.result ? '<span class="pm-state done">RESULT</span>' : '<span class="pm-state">SCORECARD</span>'}${preview || !sc.id || !window.CricketClubAppShare ? "" : window.CricketClubAppShare.button()}</div>
       <div class="pm-teams">${row(first)}${row(second)}</div>
       <p class="pm-status done">${escapeHtml(sc.result || "Result not recorded")}</p>
       ${peopleLine(sc)}

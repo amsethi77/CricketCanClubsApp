@@ -16,6 +16,16 @@
     <link rel="stylesheet" href="/assets/app_polish.css?v=20261030f" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261030m" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+    <style>
+      /* Nov 28 2026: match history on a phone - Date, Opponent, Runs, Bowling, Catches (the rest on a wider screen) */
+      @media (max-width: 600px) {
+        .review-table .ph-wide { display: none; }
+        .review-table :is(th, td) { padding: 8px 4px !important; }
+        .review-table thead th { letter-spacing: 0.03em !important; }
+        .review-table .ph-wrap { white-space: normal; }
+        .review-table { min-width: 0 !important; width: 100%; }
+      }
+    </style>
   </head>
   <body class="player-profile-page">
     <div class="page-shell">
@@ -63,20 +73,20 @@
           </div>
           <div class="detail-card">
             <strong>All-year match history</strong>
-            <p class="lede">Latest fixtures and reviewed scorecards linked to this player, including previous seasons, sorted by date.</p>
+            <p class="lede">Every published scorecard and live-scored match this player played in, all seasons, newest first. Tap a date to open the scorecard.</p>
             <div class="review-table-wrap">
               <table class="review-table">
                 <thead>
                   <tr>
                     <th>Date</th>
-                    <th>Source</th>
-                    <th>Club</th>
-                    <th>Opponent</th>
-                    <th>Runs</th>
-                    <th>Balls</th>
-                    <th>Wkts</th>
-                    <th>Catches</th>
-                    <th>Result</th>
+                    <th class="ph-wide">Source</th>
+                    <th class="ph-wide">Played for</th>
+                    <th class="ph-wrap">Opponent</th>
+                    <th class="numeric-data">Runs</th>
+                    <th class="numeric-data ph-wide">Balls</th>
+                    <th class="numeric-data"><span class="rt-long">Bowling W/R</span><span class="rt-short">W/R</span></th>
+                    <th class="numeric-data"><span class="rt-long">Catches</span><span class="rt-short">Ct</span></th>
+                    <th class="ph-wide">Result</th>
                   </tr>
                 </thead>
                 <tbody id="playerMatchHistory"></tbody>
@@ -89,7 +99,7 @@
       </section>
     </div>
     <script src="/assets/multipage.js?v=20261123a"></script>
-    <script src="/assets/player_profile.js?v=20261115a"></script>
+    <script src="/assets/player_profile.js?v=20261128a"></script>
     <script src="/assets/account_delete.js?v=20261027a"></script>
   </body>
 </html>

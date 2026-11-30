@@ -166,3 +166,50 @@ html body :is(.page-shell, .live-shell, .fixtures-shell, .scorecards-shell) .pan
 .review-table :is(th, td) {
   white-space: nowrap;
 }
+
+/* Nov 29 2026: the same Share button on every public page (share.js, README "Share button on every public page").
+   Looks like the match page's Share (.pm-share in public_match.css); body-level selectors beat the big global
+   button style in styles.css. */
+body button.cc-share {
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #111827;
+  border-radius: 999px;
+  padding: 4px 12px;
+  min-height: 0;
+  font: 600 12px/1.6 Roboto, Arial, sans-serif;
+  box-shadow: none;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  width: auto;
+  transform: none;
+}
+body button.cc-share:hover {
+  border-color: #b91c1c;
+  color: #b91c1c;
+  transform: none;
+}
+body .pm-head-top .cc-share {
+  margin-left: auto;
+}
+/* Pages with a title block: the button sits top-right of the title, also on phones */
+body .cc-share-row,
+body .panel-head.cc-share-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+body .cc-share-row > :first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+/* Nov 29 2026: the player's name on his public page was squeezed to ~11px by sports-system.css's h1 rule */
+html body :is(.page-shell, .fixtures-shell) .pm-head h1.pm-title {
+  font-size: clamp(18px, 4.8vw, 22px) !important;
+  line-height: 1.25 !important;
+  letter-spacing: 0 !important;
+}

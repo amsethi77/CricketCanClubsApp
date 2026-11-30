@@ -35,7 +35,7 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 ## Every API, by feature
 
 
-### Sign in and accounts (10)
+### Sign in and accounts (11)
 
 | Method | Path | What it does |
 | --- | --- | --- |
@@ -43,6 +43,7 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/auth/me` | Auth Me |
 | GET | `/api/auth/options` | Roles, clubs and players for the Register page. |
 | POST | `/api/auth/register` | Register |
+| POST | `/api/auth/register-club` | Register Club |
 | GET | `/api/auth/roles` | Auth Roles |
 | POST | `/api/auth/select-club` | Pick the club to work in; include_dashboard=false leaves the dashboard out of the answer. |
 | POST | `/api/auth/signin` | Signin |
@@ -327,4 +328,4 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/tour` | Tour Status |
 | POST | `/api/tour/seen` | Tour Seen |
 
-182 APIs.
+183 APIs.

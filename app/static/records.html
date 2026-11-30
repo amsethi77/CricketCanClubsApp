@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="/assets/live.css?v=20261030m" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261030m" />
     <link rel="stylesheet" href="/assets/records.css?v=20261127a" />
-    <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+    <link rel="stylesheet" href="/assets/report_type.css?v=20261129a" />
   </head>
   <!-- Nov 27 2026 (Amit: "Player search: On the live score page (public). We should add Global historical cricket
        database. Search records by player, club, country, year, tournament and performance etc"). Public, no sign-in.
@@ -23,8 +23,13 @@
       <div data-public-header></div>
       <section class="rc-wrap">
         <header class="rc-head">
-          <p class="rc-kicker">Cricket records</p>
-          <h1>Search every club's history</h1>
+          <div class="cc-share-row">
+            <div>
+              <p class="rc-kicker">Cricket records</p>
+              <h1>Search every club's history</h1>
+            </div>
+            <button type="button" class="cc-share" data-share>🔗 Share</button>
+          </div>
           <p class="rc-lede">Every published scorecard and scored match of every club on CricketCanClubs. Search by player, club, country, year, tournament and performance.</p>
         </header>
         <form id="rcForm" class="rc-form" role="search">
@@ -54,6 +59,7 @@
       </section>
     </main>
     <script src="/assets/public_header.js?v=20261127a"></script>
+    <script src="/assets/share.js?v=20261129a"></script>
     <script src="/assets/records.js?v=20261127a"></script>
   </body>
 </html>

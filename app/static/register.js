@@ -33,6 +33,11 @@ document.addEventListener("DOMContentLoaded", () => {
   // country, no "find your club" or player profile pickers.
   const params = new URLSearchParams(window.location.search);
   const clubMode = params.get("club") === "new" || params.get("mode") === "club";
+  // Nov 28 2026 (Amit: "Player registration and club registration is different"): clubs register on /register-club
+  if (clubMode) {
+    window.location.replace("/register-club");
+    return;
+  }
   let knownClubs = [];
   function setUpClubMode() {
     const show = (id, visible) => {
@@ -266,7 +271,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (!payload.primary_club_id && !payload.club_name) {
-      setStatus("❌ Select a club or add a new one", "error");
+      setStatus("❌ Pick your club. Not in the list? Its club admin registers it first on Register your club.", "error");
       return;
     }
 

@@ -218,6 +218,9 @@ This section captures the user requirements in the order they were given and ref
 - (Amit, Nov 17 call) WhatsApp: testing alerts only to Amit and Dhruvika, never to registered players; check the cost (free tier for development). Also asked: how a duplicate match is recognised (same club names in another city, same names and scores); whether photos are stored in the database; move uploads / duplicates / backups to an Azure storage account with paths from App Service settings; why the App Service storage (1 GB on Basic) is growing (~900 MB, an 89 MB output.tar.gz, a 17 MB tar.gz in Python); a chosen name (Amit S) must stay chosen when the card is edited again; track the monthly costs (Gemini, Azure, WhatsApp) before going live.
 - (Amit, Nov 17 call, 2) After registering show a short "registered successfully" message (or the error) and go to the Sign in page, not into the app; a name changed in the editor must change only for that club's side (Rafa / Rafael on two teams); icons for batter / bowler / keeper / captain the same on live and uploaded cards; a PDF to download for uploaded and live scorecards; the AI duplicate engine and the scorecard reader must keep learning (accuracy 60-70% today, wants 90%+); saving an edit still slow (use player IDs, not names).
 - (Dhruvika, Nov 26, screenshot of Admin Center -> Club roster with only "Remove" on each player) "Include edit profile under admin center. Club admin for their club or superadmin for different clubs should edit the players profile if required"
+- (Dhruvika, Nov 28) "I updated Player's name from Nihal to Raman but his name is still showing Nihal in the scorecard. So that means the player name and scorecard are not in synch and they don't take player id"
+- (Dhruvika, Nov 28, phone screenshot of Profile -> All-year match history) "Match history not showing all the matches and opponent show tbd"
+- (Amit, Nov 27, photo of /register?club=new) "Register your club asks for player details which is not correct" - "Player registration and club registration is different"
 - (Dhruvika, Nov 27, screenshot of Rankings -> Top batsmen on a phone, and a Starlink checkout screen) "Please fix the font size in all report so that it comes under the mobile screen and if opened on laptop then should fit according to screen size. Check the font and size, similar we should use ( image 2)"
 - (Amit, Nov 24, via Dhruvika) "Our Scorecard extraction should ensure: Team total must reconcile with batsman runs, extras and applicable penalty runs. Bowling figures must reconcile with innings totals, accounting for byes and leg-byes. Overs and balls must be interpreted correctly (4.3 means four overs and three balls, not 4.3 decimal overs). Dismissals must be compatible with the bowling figures. Player names must be matched against existing club records without automatically merging uncertain identities. Historical records must preserve the original scorecard as evidence."
 - (Amit, Nov 24) "We should allow any format to be uploaded- PDF/JPG/PNG or any"
@@ -733,15 +736,39 @@ Tested: `tests/test_scorecard_reconciliation.py` (6 tests) and on a copy of the 
 - API: `GET/POST /api/admin/clubs/{club_id}/people/members/{member_id}/profile` (only that club's admins and the superadmin; the player must be in that club), `GET /api/players/{player_key}/edit-access`.
 - Tested: superadmin and a club admin edit and save; a club admin of another club gets 403 and no button; signed out 401 / no button; duplicate name, bad role and bad email refused; rename and rename back; phone (390 px) and desktop. QA F52.
 
+## Renaming a player updates his scorecards
+
+(Nov 28 2026, Dhruvika: "I updated Player's name from Nihal to Raman but his name is still showing Nihal in the scorecard. So that means the player name and scorecard are not in synch and they don't take player id".)
+
+- Why: scorecards store the names as written (an uploaded card keeps what is on the photo; a live match keeps the names typed while scoring). A rename only changed the player record, so cards still said "Nihal" - and because "Nihal" no longer matched any player, those matches dropped out of his stats and history.
+- Now, when a club admin / the superadmin changes the "Name on scorecards" (Admin Center -> ✏️ Edit, or the player page's ✏️ Edit player) (`_rename_member_everywhere`):
+  - the old name is kept as an alias and a **former name** (members table, `former_names`), so every card that says "Nihal" stays linked to the same player (his Player ID) - stats, rankings, history and records stay his;
+  - **uploaded scorecards** are shown with his current name (batting, bowling, How out "c Raman b ...", captains, man of the match) by `_link_card_players`; the stored card and its photo are not changed (evidence);
+  - **live-scored matches** of his club are renamed ball by ball - only on his side (his team's batting and bowling; a player with the same name in the other team is left alone) - with the line-ups, captain / vice-captain / keeper and man of the match.
+- Players renamed before this fix are repaired on the next start from the audit log (`_repair_earlier_renames`: every rename recorded as player.update), unless another player now has the old name.
+- Only the short "Name on scorecards" is used on scorecards; "Full name" is shown on his profile.
+- Tested on a copy of the data: Heshad -> Raman and Amit S -> Amit Sethi: uploaded card shows Raman (also "b Raman"), stored card unchanged, wickets 7 and 13 stay with the renamed players, both live matches show Amit Sethi, player page keeps his matches, renaming back shows Heshad again, former names read back from the database; an old-style rename is repaired at start-up. QA F60.
+
+## Profile: all-year match history
+
+(Nov 28 2026, Dhruvika: "Match history not showing all the matches and opponent show tbd".)
+
+- Why: the history on Profile (/profile) was built from uploaded scorecards only - live-scored matches (e.g. the Afghan Eagles games) were missing; the opponent was read from a field uploaded scorecards don't have, so it always said "TBD"; at most 20 rows; wickets and catches were nearly always 0.
+- Now (`_member_match_history`): every published scorecard and live-scored match the player is on - the same matches his stats count - newest first, all seasons, no limit. Each row: date (opens the scorecard), source (scorecard / live score), the team he played for, the opponent, runs (* = not out, — = didn't bat), balls, bowling wickets/runs, catches, result. Players are found the same way as on the player page (/players/<id>), so both pages list the same matches.
+- Phone: Date, Opponent, Runs, W/R, Ct fit the screen (short date "6 Sep 26"); laptop: all columns.
+- Tested on a copy of the data: Amit S - 7 matches incl. 2 live-scored (were missing), no "TBD", same list as his player page; phone 390 px fits, laptop shows all columns. QA F59.
+
 ## Register your club
 
-(Nov 26 2026, Dhruvika: "Register club open player registration page and not club registration.")
+(Nov 26 2026, Dhruvika: "Register club open player registration page and not club registration." Nov 28 2026, Amit: "Register your club asks for player details which is not correct" - "Player registration and club registration is different".)
 
-- "Register your club" (Home /live, public Clubs page, the empty-state links) opened /register, the player form: find your club, link your player profile, role Player; a new club was hidden under "Can't find your club? Add it".
-- Now it opens **/register?club=new** (also `?mode=club`): "Register your club" - your details, role fixed to Club admin, and the new club's name / city / country (country starts as Canada). No club finder or player profile pickers. The button says "Register club". A club name that is already registered (case ignored) is refused on the page: "... is already registered. Ask its club admin to add you, or register as a player and pick it."
-- /register stays the player form, with "New club? Register your club →" at the top; the club form links back ("Joining a club as a player? Register as a player →"). The Sign in page also has "New club? Register your club →".
-- Same API as before (`POST /api/auth/register` with `role: club_admin`, `club_name`, `club_city`, `club_country`): the club is created and the person is its club admin. Files: `register.html/.js/.css`, `live.html`, `public_clubs.html`, `signin.html`, `main.py` (empty-state link).
-- Tested on phone (390 px) and desktop: Home -> Register your club opens the club form; a new club registers with its creator as club admin; an existing club name is refused; /register unchanged. QA F51.
+- Club registration has its own page, **/register-club** (Home "Register your club", the public Clubs page, Sign in "New club? Register your club →", the empty-state links; the old /register?club=new link goes there too). It asks only for:
+  1. **Your club:** club name, short name (optional, as written on scorecards), city, country (starts as Canada), home ground (optional).
+  2. **Club admin sign-in:** your name, mobile and/or email, password, and a tick box "I also play for this club (add me to the club's players)" - off by default.
+  No date of birth, aliases, player profile or Player ID (those are player registration).
+- `POST /api/auth/register-club`: refuses a club name (or short name) that is already registered ("... is already registered. Ask its club admin to add you, or register as a player and pick it.") and a mobile / email that already has an account (sign in; the superadmin can make you admin of the new club). Creates the club (name, short name, city, country, home ground), the account as **club admin of that club**, and - only when ticked - a player record in the club. Then "✅ <club> is registered!" and the Sign in page. Audit: `club.register`.
+- **/register** is player registration only: find your club, link your player profile. The "Can't find your club? Add it" part is gone; instead: "Your club isn't in the list? Its club admin registers it first: Register your club →".
+- Tested on phone (390 px) and desktop: Home -> Register your club opens /register-club with only club and admin fields; old link redirects; an existing club refused; a new club registered with short name and city; the admin signs in as its club admin; not on the players list unless ticked (ticked: he is); /register unchanged apart from the link; the admin's Home, profile and Admin Center load. QA F51.
 
 ## Season bowling and fielding from the scorecard's bowling table
 
@@ -807,6 +834,15 @@ Tested: `tests/test_scorecard_reconciliation.py` (6 tests) and on a copy of the 
 - Every match has its page from the moment it is created: `/live/<match id>` shows "UPCOMING - Match starts <time>" and updates by itself when scoring starts.
 - **Share button** at the top of every match page (also before the first ball): the phone's share sheet (WhatsApp, messages...) where there is one, otherwise the link is copied ("✅ Link copied") (`public_match.js`, `.pm-share` in `public_match.css`).
 - Public Live page (`/live`, `home.js`): the featured box shows **today's match** before its first ball ("TODAY - Starts 10:00 AM - Open match page · share it"), and every "Coming up" row opens that match's page (it used to open the Fixtures list). A live match is still featured first.
+
+## Share button on every public page
+
+(Nov 29 2026, Dhruvika: "This share feature is nice but again it's not added in other scorecards. It should be consistent in other pages as well".)
+
+- The same **🔗 Share** button as the match page is now on every public page: uploaded scorecards (`/scorecards/<id>`, next to RESULT), player pages (`/players/<id>`, next to the name), Rankings, Cricket records search, the Scorecards list, Clubs, Fixtures and Leagues. Same look and behaviour everywhere: the phone's share sheet (WhatsApp, messages...) where there is one, otherwise the link is copied ("✅ Link copied").
+- The shared link keeps the page's filters (records search words, season, club...), so the other person sees the same thing; the tab after `#` is dropped.
+- One shared script, `app/static/share.js`: any button with `data-share` shares the page (`data-share-url` / `data-share-title` override). Pages that draw their header in JavaScript use `CricketClubAppShare.button()` (`scorecard.js`, `player_public.js`). Style `.cc-share` / `.cc-share-row` in `report_type.css` (title block with the button top-right, also on phones). Not shown in the scorecard editor's preview (`?preview=1`). Live-scored match pages keep their own Share (`public_match.js`).
+- Also fixed: the player's name on his public page was squeezed to ~11px by the general title rule; it is 18-22px now.
 
 ## Staying signed in
 
@@ -1729,7 +1765,11 @@ data (`/home/site/cricketcanclubs/cricketclubapp.db`), Key Vault (Gemini key) an
 
 ## Change log
 
+- 2026-11-29: **Share button on every public page** (Dhruvika: "This share feature is nice but again it's not added in other scorecards"). Uploaded scorecards, player pages, Rankings, Records search, Scorecards list, Clubs, Fixtures and Leagues get the match page's 🔗 Share (shared `share.js`, `.cc-share`); the link keeps the page's filters. Player name on his public page no longer tiny. README "Share button on every public page"; QA F61.
 - 2026-11-26: **✏️ Edit on every player of the Admin Center club roster** (Dhruvika: "Include edit profile under admin center ..."). Superadmin: any club's roster; club admins: People & roles of their club. Same checks and API as below. QA F53.
+- 2026-11-28: **Renaming a player updates his scorecards** (Dhruvika: "I updated Player's name from Nihal to Raman but his name is still showing Nihal in the scorecard"). Old name kept as alias + former name (same player, same stats); uploaded cards shown with the new name (stored card unchanged); his live-scored matches renamed on his side; earlier renames repaired from the audit log. README "Renaming a player updates his scorecards"; QA F60.
+- 2026-11-28: **Profile match history shows every match with the opponent** (Dhruvika: "Match history not showing all the matches and opponent show tbd"). Published scorecards + live-scored matches, played for / opponent, runs, bowling, catches, all seasons. README "Profile: all-year match history"; QA F59.
+- 2026-11-28: **Club registration is its own form** (Amit: "Register your club asks for player details which is not correct" - "Player registration and club registration is different"). /register-club: the club (name, short name, city, country, home ground) and the club admin's sign-in only; "I also play for this club" optional; `POST /api/auth/register-club`. /register is player-only. README "Register your club"; QA F51.
 - 2026-11-27: **Report text sized for the screen** (Dhruvika: "Please fix the font size in all report so that it comes under the mobile screen and if opened on laptop then should fit according to screen size", Starlink screen as the example). report_type.css on every page: fluid text, small grey uppercase labels, bold right-aligned numbers, compact rows; Rankings fit a phone (short labels); wide tables scroll in their box; page titles readable. README "Report text size"; QA F58.
 - 2026-11-27: **Reconciliation checks, any file format, records search** (Amit, Nov 24). Every saved card is checked: total = batters + extras + penalty runs, bowling = total - byes - leg byes, overs.balls (4.3 = 4 overs 3 balls), dismissals vs bowling; near spellings of names are no longer changed automatically; earlier versions of an edited card are kept. Uploads take PDF (pages -> photos, PDF kept), TIFF, BMP, GIF and other pictures. /records: public search of every club's history by player, club, country, year, tournament and performance, linked from Live. README "Scorecard reconciliation checks", "Upload any file format", "Cricket records search"; QA F55-F57.
 - 2026-11-27: **🎓 Teach the AI with a fixed scorecard** (Dhruvika: "Enable AI training feature after the scorecard has been manually edited ... should apply in next or other scorecards ... new format ... instead of ... code change"). Teach / Forget on the scorecard for everyone who can edit it, lessons (what the AI read wrong), optional tip, two-photo cards, one similar-looking card of another club and all tips sent with each read. README "How the AI reader learns" -> "Teach the AI with a fixed scorecard"; QA F54.

@@ -118,19 +118,28 @@ function renderMatchHistory() {
     matchHistory.innerHTML = `<tr><td colspan="9" class="empty-state">No match history found yet for this player.</td></tr>`;
     return;
   }
+  // Nov 28 2026 (Dhruvika: "Match history not showing all the matches and opponent show tbd"): every published
+  // scorecard and live-scored match, the team he played for and the opponent; the date opens the scorecard
+  const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
   matchHistory.innerHTML = rows
     .map(
       (row) => `
         <tr>
-          <td>${formatValue(row.date)}</td>
-          <td>${formatValue(row.source)}</td>
-          <td>${formatValue(row.club_name)}</td>
-          <td>${formatValue(row.opponent)}</td>
-          <td>${formatValue(row.runs, "0")}</td>
-          <td>${formatValue(row.balls, "0")}</td>
-          <td>${formatValue(row.wickets, "0")}</td>
-          <td>${formatValue(row.catches, "0")}</td>
-          <td>${formatValue(row.result || row.status || "—")}</td>
+          <td>${(() => {
+            const full = esc(formatValue(row.date));
+            const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(row.date || ""));
+            const short = parts ? `${Number(parts[3])} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(parts[2]) - 1]} ${parts[1].slice(2)}` : full;
+            const text = `<span class="rt-long">${full}</span><span class="rt-short">${esc(short)}</span>`;
+            return row.url ? `<a href="${esc(row.url)}">${text}</a>` : text;
+          })()}</td>
+          <td class="ph-wide">${esc(formatValue(row.source))}</td>
+          <td class="ph-wide">${esc(formatValue(row.club_name))}</td>
+          <td class="ph-wrap">${esc(formatValue(row.opponent))}</td>
+          <td class="numeric-data">${row.batted ? `${esc(row.runs)}${row.not_out ? "*" : ""}` : "—"}</td>
+          <td class="numeric-data ph-wide">${row.batted ? esc(formatValue(row.balls)) : "—"}</td>
+          <td class="numeric-data">${row.wickets === null || row.wickets === undefined ? "—" : `${esc(row.wickets)}${row.runs_conceded !== null && row.runs_conceded !== undefined ? `/${esc(row.runs_conceded)}` : ""}`}</td>
+          <td class="numeric-data">${esc(formatValue(row.catches, "0"))}</td>
+          <td class="ph-wide">${esc(formatValue(row.result || "—"))}</td>
         </tr>
       `
     )
