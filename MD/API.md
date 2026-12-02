@@ -53,7 +53,7 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | POST | `/api/viewer-profile` | Update Viewer Profile |
 | POST | `/api/viewer-profile/follow-player` | Follow Player |
 
-### Admin: clubs, people and roles (18)
+### Admin: clubs, people and roles (19)
 
 | Method | Path | What it does |
 | --- | --- | --- |
@@ -67,7 +67,8 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | POST | `/api/admin/clubs/{club_id}/enable` | Enable Club Form |
 | DELETE | `/api/admin/clubs/{club_id}/fixtures/{fixture_id}` | Delete Season Fixture |
 | PUT | `/api/admin/clubs/{club_id}/fixtures/{fixture_id}` | Update Season Fixture |
-| DELETE | `/api/admin/clubs/{club_id}/members/{member_id}` | Delete Club Member |
+| POST | `/api/admin/clubs/{club_id}/members/bulk-remove` | Remove an explicitly reviewed list of players from one club roster, retaining records and match history. |
+| DELETE | `/api/admin/clubs/{club_id}/members/{member_id}` | Remove a player from a club roster; superadmins or admins of that club may do this. |
 | POST | `/api/admin/clubs/{club_id}/members/{member_id}/delete` | Delete Club Member Form |
 | GET | `/api/admin/clubs/{club_id}/people` | Club People |
 | POST | `/api/admin/clubs/{club_id}/people/members/{member_id}/playing-role` | Set Playing Role |
@@ -85,7 +86,7 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | POST | `/api/admin/merge-requests/{request_id}/decision` | Admin Decide Merge Request |
 | GET | `/api/admin/name-claims` | Admin Name Claims |
 | POST | `/api/admin/name-claims/{claim_id}/decision` | Admin Decide Name Claim |
-| GET | `/api/admin/name-matches` | Admin Name Matches |
+| GET | `/api/admin/name-matches` | List exact and AIDuplicateEngine-scored similar player-name candidates for authorized reviewers. |
 | POST | `/api/admin/name-matches/merge` | Admin Merge Members |
 | POST | `/api/admin/name-matches/reject` | Admin Reject Name Match |
 
@@ -311,13 +312,14 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/subscription/me` | Subscription Me |
 | POST | `/api/subscription/portal` | Subscription Portal |
 
-### Public (no sign-in) (5)
+### Public (no sign-in) (6)
 
 | Method | Path | What it does |
 | --- | --- | --- |
 | GET | `/api/public/config` | Small switches the pages need. subscriptions=False: launch mode, everyone on Pro, Plans hidden. |
 | GET | `/api/public/guest-matches` | Today's guest matches for the public Live page (no codes, no private data). |
-| GET | `/api/public/records` | Search the records: view = players (career totals of the matching innings), batting (single innings), |
+| GET | `/api/public/player-suggestions` | Return up to eight player-name prefix matches only; short and empty searches disclose nothing. |
+| GET | `/api/public/records` | Search records by player-name prefix. Empty/short queries return no records; all views stay within matching players. |
 | GET | `/api/public/search` | Navbar search: players, clubs and matches. Public data only (no phone, email or age). |
 | GET | `/api/public/signin-stats` | Public Signin Stats |
 
@@ -331,4 +333,4 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/tour` | Tour Status |
 | POST | `/api/tour/seen` | Tour Seen |
 
-184 APIs.
+186 APIs.

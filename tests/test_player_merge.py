@@ -102,6 +102,34 @@ class PlayerMergeTests(unittest.TestCase):
         self.assertGreaterEqual(engine.score({"name": "Michael Jones"}, {"name": "Michael Jone"}).score, 0.75)
         self.assertLess(engine.score({"name": "Ann Lee"}, {"name": "Zed Quartermain"}).score, 0.75)
 
+    def test_admin_name_matches_uses_engine_score_for_full_name_extensions(self) -> None:
+        from difflib import SequenceMatcher
+        from app.main import _admin_name_match_candidates
+        from app.ai_duplicate_engine import AIDuplicateEngine
+        checkley = {"id": "checkley", "name": "Checkley", "primary_club_id": "heartlake"}
+        checkley_thomas = {"id": "checkley-thomas", "name": "Checkley Thomas", "primary_club_id": "heartlake"}
+        self.assertLess(SequenceMatcher(None, "checkley", "checkley thomas").ratio(), 0.85)
+
+        candidates = _admin_name_match_candidates({"members": [checkley, checkley_thomas]}, AIDuplicateEngine())
+
+        self.assertIn(("similar", 0.787, [checkley, checkley_thomas]), candidates)
+
+    def test_duplicate_engine_trains_from_merge_and_rejection_feedback(self) -> None:
+        from app.ai_duplicate_engine import AIDuplicateEngine
+        first = {"id": "m1", "name": "Checkley", "primary_club_id": "heartlake"}
+        second = {"id": "m2", "name": "Checkley Thomas", "primary_club_id": "heartlake"}
+        engine = AIDuplicateEngine()
+
+        engine.train_pair("m1", "m2", same_person=True)
+        approved = engine.score(first, second)
+        self.assertEqual(approved.score, 1.0)
+        self.assertIn("previously approved as the same player", approved.reasons)
+
+        engine.train_pair("m1", "m2", same_person=False)
+        rejected = engine.score(first, second)
+        self.assertEqual(rejected.score, 0.0)
+        self.assertTrue(rejected.vetoed)
+
     def test_engine_suggests_initial_match_only_with_club_evidence(self) -> None:
         from app.ai_duplicate_engine import AIDuplicateEngine
         engine = AIDuplicateEngine()

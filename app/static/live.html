@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="/assets/tailwind.css?v=20261030f" />
     <link rel="stylesheet" href="/assets/styles.css?v=20261202namescaptains" />
     <link rel="stylesheet" href="/assets/live.css?v=20261030m" />
-    <link rel="stylesheet" href="/assets/home.css?v=20261127a" />
+    <link rel="stylesheet" href="/assets/home.css?v=20261202playersearch" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261030m" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
@@ -39,19 +39,18 @@
         </div>
       </section>
 
-      <!-- Nov 27 2026 (Amit): search every club's history - players, clubs, countries, years, tournaments, performances -->
+      <!-- Player-name suggestions are limited and require a non-empty query. -->
       <section class="home-section home-records">
-        <form class="home-records-form" action="/records" method="get" role="search">
-          <label for="homeRecordsQuery" class="home-kicker">Cricket records</label>
+        <form id="homePlayerSearchForm" class="home-records-form" role="search" autocomplete="off">
+          <label for="homeRecordsQuery" class="home-kicker">Find a player</label>
           <div class="home-records-row">
-            <input id="homeRecordsQuery" name="q" type="search" placeholder="Search a player, club or team" autocomplete="off" />
-            <button class="home-btn primary" type="submit">🔎 Search</button>
+            <div class="home-player-search-control">
+              <input id="homeRecordsQuery" name="q" type="search" placeholder="Type a player name..." autocomplete="off" minlength="2" maxlength="100" aria-label="Search player names" aria-autocomplete="list" aria-controls="homePlayerSuggestions" aria-expanded="false" />
+              <div id="homePlayerSuggestions" class="home-player-suggestions" role="listbox" aria-label="Matching players" hidden></div>
+            </div>
+            <button class="home-btn primary" type="submit">Search players</button>
           </div>
-          <p class="home-records-links">
-            <a href="/records?view=batting">Highest scores</a> · <a href="/records?view=bowling">Best bowling</a> ·
-            <a href="/records?view=players">Most runs</a> · <a href="/records?view=players&amp;sort=wickets">Most wickets</a> ·
-            <a href="/records?view=matches">All matches</a>
-          </p>
+          <p class="home-records-hint" id="homePlayerSearchHint" aria-live="polite">Enter at least two letters. Suggestions match player names only.</p>
         </form>
       </section>
 
@@ -81,6 +80,6 @@
 
     </main>
     <script src="/assets/public_header.js?v=20261127a"></script>
-    <script src="/assets/home.js?v=20261123a"></script>
+    <script src="/assets/home.js?v=20261202playersearch"></script>
   </body>
 </html>

@@ -3876,11 +3876,18 @@ def member_in_club(member: dict[str, Any], club_id: str = "", club_name: str = "
     target_name = str(club_name or "").strip().lower()
     memberships = member.get("club_memberships") or _member_club_memberships(member)
     for membership in memberships:
+        if not isinstance(membership, dict):
+            if target_name and normalize_name(membership) == normalize_name(target_name):
+                return True
+            continue
         membership_id = str(membership.get("club_id") or "").strip().lower()
         membership_name = str(membership.get("club_name") or "").strip().lower()
         if target_id and membership_id and membership_id == target_id:
             return True
         if target_name and membership_name and membership_name == target_name:
+            return True
+    for raw_membership in member.get("team_memberships", []) or []:
+        if isinstance(raw_membership, str) and target_name and normalize_name(raw_membership) == normalize_name(target_name):
             return True
     # A saved team affiliation that does not identify this club is not evidence
     # that the account's currently selected club owns the player's roster entry.
@@ -3924,7 +3931,15 @@ def normalize_store(store: dict[str, Any]) -> dict[str, Any]:
         clubs.insert(0, dict(club))
     normalized["clubs"] = clubs
 
-    members = [normalize_member(item) for item in normalized.get("members", [])]
+    members = [
+        normalize_member(item)
+        for item in normalized.get("members", [])
+        if not re.match(
+            r"^test\s+(?:player|opponent)\b",
+            str(item.get("name") or "").strip(),
+            re.IGNORECASE,
+        )
+    ]
     used_player_ids: set[str] = set()
     for member in members:
         player_id = str(member.get("player_id") or "").strip().upper()

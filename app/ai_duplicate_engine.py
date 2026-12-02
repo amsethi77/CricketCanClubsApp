@@ -96,14 +96,38 @@ def _club_evidence(first: dict[str, Any], second: dict[str, Any]) -> tuple[float
 
 
 class AIDuplicateEngine:
-    """Scores pairs of player records. `archives` is one set of normalized batter names per past match."""
+    """Scores player pairs using names, clubs, match history, and saved reviewer feedback."""
 
-    def __init__(self, archives: Iterable[set[str]] = ()) -> None:
+    def __init__(
+        self,
+        archives: Iterable[set[str]] = (),
+        known_same: Iterable[tuple[str, str]] = (),
+        known_different: Iterable[tuple[str, str]] = (),
+    ) -> None:
         self._archives = [set(names) for names in archives]
         self._by_name: dict[str, set[int]] = {}
         for index, names in enumerate(self._archives):
             for name in names:
                 self._by_name.setdefault(name, set()).add(index)
+        self._known_same = {self._pair_key(*pair) for pair in known_same}
+        self._known_different = {self._pair_key(*pair) for pair in known_different}
+
+    @staticmethod
+    def _pair_key(first_id: str, second_id: str) -> tuple[str, str]:
+        return tuple(sorted((str(first_id or "").strip(), str(second_id or "").strip())))
+
+    def train_pair(self, first_id: str, second_id: str, same_person: bool) -> None:
+        """Apply a saved human merge/rejection as supervised pair feedback for this engine instance."""
+        pair = self._pair_key(first_id, second_id)
+        if not pair[0] or not pair[1] or pair[0] == pair[1]:
+            return
+        self._known_same.discard(pair)
+        self._known_different.discard(pair)
+        (self._known_same if same_person else self._known_different).add(pair)
+
+    @property
+    def known_same_pairs(self) -> set[tuple[str, str]]:
+        return set(self._known_same)
 
     def _in_same_match_as_two_players(self, names_a: set[str], names_b: set[str]) -> bool:
         matches_a = set().union(*(self._by_name.get(name, set()) for name in names_a))
@@ -118,6 +142,12 @@ class AIDuplicateEngine:
     def score(self, first: dict[str, Any], second: dict[str, Any], check_matches: bool = True) -> PairScore:
         name_score, name_reason = _name_evidence(first, second)
         club_score, club_reason = _club_evidence(first, second)
+        first_id, second_id = str(first.get("id") or ""), str(second.get("id") or "")
+        pair = self._pair_key(first_id, second_id)
+        if first_id and second_id and pair in self._known_same:
+            return PairScore(1.0, name_score, club_score, ["previously approved as the same player", name_reason, club_reason])
+        if first_id and second_id and pair in self._known_different:
+            return PairScore(0.0, name_score, club_score, ["previously marked as different players"], vetoed=True)
         if check_matches and self._in_same_match_as_two_players(set(identity_names(first)), set(identity_names(second))):
             return PairScore(0.0, name_score, club_score, ["both names played as different batters in the same match"], vetoed=True)
         score = NAME_WEIGHT * name_score + CLUB_WEIGHT * club_score

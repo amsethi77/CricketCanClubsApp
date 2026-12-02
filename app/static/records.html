@@ -12,11 +12,10 @@
     <link rel="stylesheet" href="/assets/styles.css?v=20261202namescaptains" />
     <link rel="stylesheet" href="/assets/live.css?v=20261030m" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261030m" />
-    <link rel="stylesheet" href="/assets/records.css?v=20261127a" />
+    <link rel="stylesheet" href="/assets/records.css?v=20261202playersearch" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
-  <!-- Nov 27 2026 (Amit: "Player search: On the live score page (public). We should add Global historical cricket
-       database. Search records by player, club, country, year, tournament and performance etc"). Public, no sign-in.
+  <!-- Public player-name search. Empty/short queries return no records; results are limited to matching players.
        Data: GET /api/public/records. README "Cricket records search". -->
   <body class="public-fixtures-page records-page">
     <main class="page-shell fixtures-shell">
@@ -25,16 +24,16 @@
         <header class="rc-head">
           <div class="cc-share-row">
             <div>
-              <p class="rc-kicker">Cricket records</p>
-              <h1>Search every club's history</h1>
+              <p class="rc-kicker">Player records</p>
+              <h1>Search by player name</h1>
             </div>
             <button type="button" class="cc-share" data-share>🔗 Share</button>
           </div>
-          <p class="rc-lede">Every published scorecard and scored match of every club on CricketCanClubs. Search by player, club, country, year, tournament and performance.</p>
+          <p class="rc-lede">Enter at least two letters of a player's name. Results and filters are limited to matches where that player appears.</p>
         </header>
         <form id="rcForm" class="rc-form" role="search">
           <div class="rc-search">
-            <input id="rcQuery" name="q" type="search" placeholder="Player, club or team name" autocomplete="off" aria-label="Search a player, club or team" />
+            <input id="rcQuery" name="q" type="search" placeholder="Player name (2+ letters)" autocomplete="off" minlength="2" maxlength="100" aria-label="Search by player name" />
             <button type="submit" class="rc-btn">🔎 Search</button>
           </div>
           <nav class="rc-views" role="tablist" aria-label="What to list">
@@ -60,6 +59,6 @@
     </main>
     <script src="/assets/public_header.js?v=20261127a"></script>
     <script src="/assets/share.js?v=20261129a"></script>
-    <script src="/assets/records.js?v=20261127a"></script>
+    <script src="/assets/records.js?v=20261202playersearch"></script>
   </body>
 </html>

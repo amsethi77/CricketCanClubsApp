@@ -12,7 +12,6 @@
   const fields = { q: "rcQuery", club: "rcClub", country: "rcCountry", year: "rcYear", league: "rcLeague", min_runs: "rcMinRuns", min_wickets: "rcMinWickets", sort: "rcSort", order: "rcOrder" };
   const params = new URLSearchParams(location.search);
   let view = ["players", "batting", "bowling", "matches"].includes(params.get("view")) ? params.get("view") : "players";
-  let filled = false;
   let timer = 0;
   let asked = 0;
 
@@ -93,20 +92,30 @@
 
   async function search() {
     const q = query();
-    history.replaceState(null, "", `/records?${q.toString()}`);
+    const playerQuery = String(document.getElementById("rcQuery").value || "").trim();
+    const filtersPanel = form.querySelector(".rc-filters");
     const mine = ++asked;
+    if (playerQuery.length < 2) {
+      history.replaceState(null, "", `/records?view=${encodeURIComponent(view)}`);
+      if (filtersPanel) filtersPanel.hidden = true;
+      count.textContent = "";
+      results.innerHTML = '<p class="rc-empty">Enter at least two letters of a player\'s name. No records are loaded until you search.</p>';
+      results.removeAttribute("aria-busy");
+      return;
+    }
+    if (filtersPanel) filtersPanel.hidden = false;
+    history.replaceState(null, "", `/records?${q.toString()}`);
     results.setAttribute("aria-busy", "true");
     try {
       const response = await fetch(`/api/public/records?${q.toString()}`, { headers: { Accept: "application/json" } });
       if (!response.ok) throw new Error("The records couldn't be loaded. Try again.");
       const data = await response.json();
       if (mine !== asked) return; // a newer search is on its way
-      if (!filled && data.filters) {
-        filled = true;
-        fillSelect("rcClub", data.filters.clubs || [], params.get("club"));
-        fillSelect("rcCountry", data.filters.countries || [], params.get("country"));
-        fillSelect("rcYear", data.filters.years || [], params.get("year"));
-        fillSelect("rcLeague", data.filters.leagues || [], params.get("league"));
+      if (data.filters) {
+        fillSelect("rcClub", data.filters.clubs || [], document.getElementById("rcClub").value);
+        fillSelect("rcCountry", data.filters.countries || [], document.getElementById("rcCountry").value);
+        fillSelect("rcYear", data.filters.years || [], document.getElementById("rcYear").value);
+        fillSelect("rcLeague", data.filters.leagues || [], document.getElementById("rcLeague").value);
       }
       render(data);
     } catch (error) {

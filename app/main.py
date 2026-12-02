@@ -1234,6 +1234,11 @@ class MemberUpdateRequest(BaseModel):
     jersey_number: str | None = None
 
 
+class BulkRemoveClubMembersRequest(BaseModel):
+    member_ids: list[str]
+    confirmation: str = ""
+
+
 class MatchDetailsRequest(BaseModel):
     heartlake_captain: str | None = None
     venue: str | None = None
@@ -3501,9 +3506,12 @@ def _retarget_member_team_memberships(member: dict[str, Any], removed_club: dict
         str(removed_club.get("short_name") or "").strip().lower(),
         *(str(alias or "").strip().lower() for alias in removed_club.get("aliases", []) or []),
     }
-    updated_memberships: list[dict[str, Any]] = []
+    updated_memberships: list[Any] = []
     for raw_membership in list(member.get("team_memberships", []) or []):
         if not isinstance(raw_membership, dict):
+            # Some older/imported test rosters store team memberships as names instead of objects.
+            if str(raw_membership or "").strip().lower() not in removed_team_names:
+                updated_memberships.append(raw_membership)
             continue
         club_id = str(raw_membership.get("club_id") or "").strip().lower()
         club_name = str(raw_membership.get("club_name") or "").strip().lower()
@@ -3526,19 +3534,21 @@ def _retarget_member_team_memberships(member: dict[str, Any], removed_club: dict
     primary_was_removed = _club_matches_removed_club(current_primary_id, current_primary_name, removed_club)
 
     if updated_memberships:
-        primary = next((item for item in updated_memberships if item.get("is_primary")), updated_memberships[0])
+        primary = next((item for item in updated_memberships if isinstance(item, dict) and item.get("is_primary")), updated_memberships[0])
         for item in updated_memberships:
-            item["is_primary"] = item is primary
+            if isinstance(item, dict):
+                item["is_primary"] = item is primary
         member["team_memberships"] = updated_memberships
-        member["team_name"] = str(primary.get("team_name") or primary.get("display_name") or "").strip()
-        primary_club_id = str(primary.get("club_id") or "").strip()
-        primary_club_name = str(primary.get("club_name") or "").strip()
+        primary_club_id = str(primary.get("club_id") or "").strip() if isinstance(primary, dict) else ""
+        primary_club_name = str(primary.get("club_name") or "").strip() if isinstance(primary, dict) else ""
+        member["team_name"] = str((primary.get("team_name") or primary.get("display_name") or primary_club_name) if isinstance(primary, dict) else primary).strip()
         if not primary_club_id and not primary_club_name:
             other_club_membership = next(
                 (
                     item
                     for item in updated_memberships
-                    if str(item.get("club_id") or "").strip() or str(item.get("club_name") or "").strip()
+                    if isinstance(item, dict)
+                    and (str(item.get("club_id") or "").strip() or str(item.get("club_name") or "").strip())
                 ),
                 None,
             )
@@ -3571,6 +3581,8 @@ def _retarget_member_team_memberships(member: dict[str, Any], removed_club: dict
     member.pop("team_memberships", None)
     member.pop("club_memberships", None)
     if primary_was_removed:
+        # A number of legacy/test records have only primary_club_id and no membership arrays.
+        # Clear that final link too; otherwise the player stays on the roster and blocks club deletion.
         member["primary_club_id"] = ""
         member["primary_club_name"] = ""
         return False, str(member.get("name") or "").strip()
@@ -5677,9 +5689,8 @@ def public_clubs() -> dict[str, Any]:
 
 # ---------------------------------------------------------------------------------------------------------------
 # Nov 27 2026 (Amit: "Player search: On the live score page (public). We should add Global historical cricket
-# database. Search records by player, club, country, year, tournament and performance etc"). Every published
-# scorecard and every scored match of every club in the app, searchable by anyone: /records (linked from Live).
-# GET /api/public/records - README "Cricket records search".
+# database. Search records by player, club, country, year, tournament and performance etc"). Search is now restricted
+# to a typed player-name prefix; empty and short queries return nothing. README "Cricket records search".
 # ---------------------------------------------------------------------------------------------------------------
 def _records_index(store: dict[str, Any]) -> dict[str, Any]:
     """One row per batting innings and per bowling spell of every public scorecard, plus the matches."""
@@ -5772,9 +5783,11 @@ def public_records(
     sort: str = "",
     limit: int = 50,
 ) -> dict[str, Any]:
-    """Search the records: view = players (career totals of the matching innings), batting (single innings),
-    bowling (single spells) or matches. Filters: q (player, club or team name), club, country, year, league
-    (tournament), min_runs / min_wickets (in one innings, or in total for players). Public data only."""
+    """Search records by player-name prefix. Empty/short queries return no records; all views stay within matching players."""
+    query = normalize_name(q)
+    view = view if view in {"players", "batting", "bowling", "matches"} else "players"
+    if len(query) < 2 or len(query) > 100:
+        return {"view": view, "total": 0, "results": [], "filters": {"years": [], "leagues": [], "countries": [], "clubs": []}}
     store = load_store()
     try:  # a match put in a tournament (own table, no store save) shows straight away
         with _league_db() as connection:
@@ -5782,9 +5795,7 @@ def public_records(
     except Exception:
         league_stamp = ""
     index = _public_memo(f"records-index:{league_stamp}", store, _records_index)
-    query = normalize_name(q)
-    limit = max(1, min(int(limit or 50), 200))
-    view = view if view in {"players", "batting", "bowling", "matches"} else "players"
+    limit = max(1, min(int(limit or 50), 50))
 
     def keep(item: dict[str, Any]) -> bool:
         if year and item.get("year") != year:
@@ -5798,13 +5809,20 @@ def public_records(
         return True
 
     def hit(*values: Any) -> bool:
-        return not query or any(query in normalize_name(str(value or "")) for value in values)
+        return any(normalize_name(str(value or "")).startswith(query) for value in values)
 
-    filters = {"years": index["years"], "leagues": index["leagues"], "countries": index["countries"], "clubs": index["clubs"]}
+    named_performances = [item for item in index["performances"] if hit(item["player"], item["full_name"])]
+    filters = {
+        "years": sorted({str(item.get("year") or "") for item in named_performances if item.get("year")}, reverse=True),
+        "leagues": sorted({str(item.get("league") or "") for item in named_performances if item.get("league")}, key=normalize_name),
+        "countries": sorted({str(item.get("country") or "") for item in named_performances if item.get("country")}, key=normalize_name),
+        "clubs": sorted({str(item.get("club") or "") for item in named_performances if item.get("club")}, key=normalize_name),
+    }
     if view == "matches":
-        rows = [item for item in index["matches"] if keep(item) and hit(*item["teams"], *item["clubs"], item["league"], item["match_code"], item["result"])]
+        matching_match_ids = {str(item.get("match_id") or "") for item in named_performances if keep(item)}
+        rows = [item for item in index["matches"] if str(item.get("id") or "") in matching_match_ids and keep(item)]
         return {"view": view, "total": len(rows), "results": rows[:limit], "filters": filters}
-    performances = [item for item in index["performances"] if keep(item) and hit(item["player"], item["full_name"], item["team"], item["club"], item["opponent"])]
+    performances = [item for item in named_performances if keep(item)]
     if view == "batting":
         rows = [item for item in performances if item["kind"] == "bat" and item["runs"] >= min_runs]
         rows.sort(key=lambda item: (-item["runs"], item.get("balls") or 999, item["date"]))
@@ -5878,6 +5896,30 @@ def public_records(
 @app.get("/records")
 def records_page() -> FileResponse:
     return _page_response("records.html")
+
+
+@app.get("/api/public/player-suggestions")
+def public_player_suggestions(q: str = "") -> dict[str, Any]:
+    """Return up to eight player-name prefix matches only; short and empty searches disclose nothing."""
+    query = normalize_name(q)
+    if len(query) < 2 or len(query) > 100:
+        return {"query": q, "results": []}
+    store = load_store()
+    matching: list[tuple[int, str, dict[str, Any]]] = []
+    for member in store.get("members", []) or []:
+        if not isinstance(member, dict):
+            continue
+        name = str(member.get("full_name") or member.get("name") or "").strip()
+        names = [name, str(member.get("name") or ""), *(alias for alias in member.get("aliases") or [] if isinstance(alias, str))]
+        if not name or not any(normalize_name(value).startswith(query) for value in names):
+            continue
+        player_key = _member_public_key(member)
+        if not player_key:
+            continue
+        priority = 0 if normalize_name(name).startswith(query) else 1
+        matching.append((priority, normalize_name(name), {"name": name, "url": f"/players/{quote(player_key)}"}))
+    matching.sort(key=lambda row: (row[0], row[1]))
+    return {"query": q, "results": [row[2] for row in matching[:8]]}
 
 
 @app.get("/api/public/search")
@@ -8352,7 +8394,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/scorecards.css?v=20261117s" />
-        <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202remove" />
+        <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202bulkremove" />
         <link rel="stylesheet" href="/assets/admin_center.css?v=20261120a" />
         <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
       </head>
@@ -8555,7 +8597,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <script src="/assets/multipage.js?v=20261201tableguard"></script>
         <script src="/assets/scorecard_view.js?v=20261120a"></script>
         <script src="/assets/scorecard.js?v=20261123a"></script>
-        <script src="/assets/admin_center.js?v=20261126a"></script>
+        <script src="/assets/admin_center.js?v=20261202namematches"></script>
         <script src="/assets/admin_whatsapp.js?v=20261117b"></script>
         <script src="/assets/admin_reread.js?v=20261024a"></script>
         <script src="/assets/admin_clubs.js?v=20261202remove"></script>
@@ -8584,7 +8626,7 @@ def _club_admin_center_html() -> HTMLResponse:
     <link rel="stylesheet" href="/assets/styles.css?v=20261202namescaptains" />
     <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
-    <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202remove" />
+    <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202bulkremove" />
     <link rel="stylesheet" href="/assets/admin_center.css?v=20261120a" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
@@ -9374,10 +9416,14 @@ def _register_played_fixture_teams(store: dict[str, Any]) -> bool:
         lineups = {} if fixture.get("_from_scorecard") else _match_lineups(str(fixture.get("id") or ""))
         for name in lineups.get("club", []):
             clean_name = re.sub(r"\s+", " ", str(name or "").strip())
+            if re.match(r"^test\s+(?:player|opponent)\b", clean_name, re.IGNORECASE):
+                continue
             if clean_name:
                 players_by_club.setdefault(str(home_club.get("id") or ""), set()).add(clean_name)
         for name in lineups.get("opponent", []):
             clean_name = re.sub(r"\s+", " ", str(name or "").strip())
+            if re.match(r"^test\s+(?:player|opponent)\b", clean_name, re.IGNORECASE):
+                continue
             if clean_name:
                 players_by_club.setdefault(str(opponent_club.get("id") or ""), set()).add(clean_name)
 
@@ -9392,6 +9438,8 @@ def _register_played_fixture_teams(store: dict[str, Any]) -> bool:
             club_name = str(club.get("name") or "").strip()
             team_name = str(club.get("short_name") or club_name).strip()
             for player_name in sorted(players_by_club.get(club_id, set()), key=str.casefold):
+                if re.match(r"^test\s+(?:player|opponent)\b", player_name, re.IGNORECASE):
+                    continue
                 member = next(
                     (item for item in store.get("members", []) if _member_matches_name(item, player_name)),
                     None,
@@ -11541,46 +11589,69 @@ NAME_MATCH_SIMILARITY = 0.85
 NAME_MATCH_MAX_GROUPS = 200
 
 
+def _admin_name_match_candidates(
+    store: dict[str, Any], engine: AIDuplicateEngine
+) -> list[tuple[str, float, list[dict[str, Any]]]]:
+    """Build review candidates using AIDuplicateEngine scores, not a separate name-only cutoff."""
+    members = [
+        member for member in store.get("members", []) or []
+        if isinstance(member, dict) and str(member.get("name") or "").strip()
+    ]
+    by_name: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for member in members:
+        by_name[normalize_name(member.get("name"))].append(member)
+
+    candidates: list[tuple[str, float, list[dict[str, Any]]]] = [
+        ("exact", 1.0, items) for items in by_name.values() if len(items) > 1
+    ]
+
+    # Use two-character buckets only to keep the scan efficient. The engine decides whether the
+    # name, club memberships, saved feedback, and match history support showing a pair.
+    prefixes: dict[str, set[int]] = defaultdict(set)
+    for index, member in enumerate(members):
+        for name in _identity_names(member):
+            if name:
+                prefixes[name[:2]].add(index)
+
+    pair_indexes: set[tuple[int, int]] = set()
+    for indexes in prefixes.values():
+        ordered = sorted(indexes)
+        for position, first_index in enumerate(ordered):
+            for second_index in ordered[position + 1:]:
+                pair_indexes.add((first_index, second_index))
+
+    member_index_by_id = {str(member.get("id") or ""): index for index, member in enumerate(members) if member.get("id")}
+    for first_id, second_id in engine.known_same_pairs:
+        if first_id in member_index_by_id and second_id in member_index_by_id:
+            first_index, second_index = sorted((member_index_by_id[first_id], member_index_by_id[second_id]))
+            pair_indexes.add((first_index, second_index))
+
+    for first_index, second_index in sorted(pair_indexes):
+        first, second = members[first_index], members[second_index]
+        if normalize_name(first.get("name")) == normalize_name(second.get("name")):
+            continue  # exact-name groups were already added above
+        pair_score = engine.score(first, second)
+        if pair_score.vetoed or pair_score.score < PLAYER_MERGE_SUGGEST_MIN_SCORE:
+            continue
+        candidates.append(("similar", pair_score.score, [first, second]))
+    return candidates
+
+
 @app.get("/api/admin/name-matches")
-def admin_name_matches(x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+def admin_name_matches(response: Response, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    """List exact and AIDuplicateEngine-scored similar player-name candidates for authorized reviewers."""
     # Read-only: lists member records with the same or similar names. Nothing is merged or written.
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
     user_row, current_club_id = _require_permission(x_auth_token, "manage_players")
     store = load_store()
     club_names = {str(club.get("id") or ""): str(club.get("name") or "") for club in store.get("clubs", []) or [] if isinstance(club, dict)}
-    by_name: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for member in store.get("members", []) or []:
-        if not isinstance(member, dict) or not str(member.get("name") or "").strip():
-            continue
-        by_name[normalize_name(member.get("name"))].append(member)
-
-    candidates: list[tuple[str, float, list[dict[str, Any]]]] = []
-    for norm, items in by_name.items():
-        if len(items) > 1:
-            candidates.append(("exact", 1.0, items))
-    # Compare every name a player is known by (name, full name, aliases), so "Bim B" finds "Bim" once it is an alias.
-    members_with_names = [item for item in store.get("members", []) or [] if isinstance(item, dict) and str(item.get("name") or "").strip()]
-    prefixes: dict[str, list[tuple[str, int]]] = defaultdict(list)
-    for index, item in enumerate(members_with_names):
-        for norm in _identity_names(item):
-            prefixes[norm[:2]].append((norm, index))
-    paired: set[tuple[int, int]] = set()
-    for entries in prefixes.values():
-        for position, (first, i) in enumerate(entries):
-            for second, j in entries[position + 1:]:
-                pair = (min(i, j), max(i, j))
-                if i == j or pair in paired:
-                    continue
-                if normalize_name(members_with_names[i].get("name")) == normalize_name(members_with_names[j].get("name")):
-                    continue  # already listed as an exact match
-                if _names_look_same(first, second):
-                    paired.add(pair)
-                    score = SequenceMatcher(None, first, second).ratio()
-                    candidates.append(("similar", round(score, 2), [members_with_names[i], members_with_names[j]]))
+    engine = _match_engine(store)
+    candidates = _admin_name_match_candidates(store, engine)
 
     groups: list[dict[str, Any]] = []
     with _auth_connection() as connection:
         rejected_pairs = {(str(row["member_low_id"]), str(row["member_high_id"])) for row in connection.execute("SELECT member_low_id, member_high_id FROM app_name_match_rejections").fetchall()}
-    engine = _match_engine(store)
     for match_type, score, items in sorted(candidates, key=lambda entry: (-entry[1], entry[0])):
         # Drop pairs a reviewer already rejected as "not the same player".
         first_member = items[0]
@@ -11612,7 +11683,7 @@ def admin_name_matches(x_auth_token: str | None = Header(default=None)) -> dict[
         })
         if len(groups) >= NAME_MATCH_MAX_GROUPS:
             break
-    return {"groups": groups, "similarity_threshold": NAME_MATCH_SIMILARITY}
+    return {"groups": groups, "similarity_threshold": PLAYER_MERGE_SUGGEST_MIN_SCORE}
 
 
 @app.post("/api/admin/name-claims/{claim_id}/decision")
@@ -11715,7 +11786,7 @@ def _archive_performance_rows(archive: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _match_engine(store: dict[str, Any]) -> AIDuplicateEngine:
-    """AIDuplicateEngine that knows which names batted together in each past match (used to veto two-person pairs)."""
+    """AIDuplicateEngine trained from past scorecards, merges, and reviewer rejections."""
     played: list[set[str]] = []
     for archive in canonical_archive_uploads(store.get("archive_uploads", [])):
         if str(archive.get("status") or "").lower().startswith("pending"):
@@ -11723,7 +11794,17 @@ def _match_engine(store: dict[str, Any]) -> AIDuplicateEngine:
         names = {normalize_name(str(row.get("player_name") or "")) for row in _archive_performance_rows(archive)} - {""}
         if names:
             played.append(names)
-    return AIDuplicateEngine(played)
+    engine = AIDuplicateEngine(played)
+    with _auth_connection() as connection:
+        for row in connection.execute("SELECT member_low_id, member_high_id FROM app_name_match_rejections"):
+            engine.train_pair(str(row["member_low_id"]), str(row["member_high_id"]), same_person=False)
+        for row in connection.execute(
+            "SELECT kept_member_id, removed_member_id FROM app_member_merges WHERE undone_at IS NULL"
+        ):
+            engine.train_pair(str(row["kept_member_id"]), str(row["removed_member_id"]), same_person=True)
+    return engine
+
+
 def _pending_merge_request(member_a: str, member_b: str) -> int | None:
     with _auth_connection() as connection:
         row = connection.execute(
@@ -12371,11 +12452,9 @@ def update_member(member_id: str, request: MemberUpdateRequest, x_auth_token: st
 
 def _delete_club_member_core(club_id: str, member_id: str, token: str | None, confirmation: str = "") -> dict[str, Any]:
     user_row, _ = _auth_user_from_token(token)
-    _require_superadmin(token)
     store = load_store()
-    club = next((item for item in store.get("clubs", []) if str(item.get("id") or "").strip() == str(club_id or "").strip()), None)
-    if not club:
-        raise HTTPException(status_code=404, detail="Club not found.")
+    # Club admins should be able to clean their own roster; superadmins can manage every club.
+    club = _club_for_people(user_row, store, club_id)
     member = next((item for item in store.get("members", []) if str(item.get("id") or "").strip() == str(member_id or "").strip()), None)
     if not member:
         raise HTTPException(status_code=404, detail="Player not found.")
@@ -14092,7 +14171,79 @@ def delete_club_member(
     member_id: str,
     x_auth_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
+    """Remove a player from a club roster; superadmins or admins of that club may do this."""
     return _delete_club_member_core(club_id, member_id, x_auth_token)
+
+
+@app.post("/api/admin/clubs/{club_id}/members/bulk-remove")
+def bulk_remove_club_members(
+    club_id: str,
+    request: BulkRemoveClubMembersRequest,
+    x_auth_token: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Remove an explicitly reviewed list of players from one club roster, retaining records and match history."""
+    actor, _ = _auth_user_from_token(x_auth_token)
+    store = load_store()
+    club = _club_for_people(actor, store, club_id)
+    if str(request.confirmation or "").strip() != str(club.get("name") or "").strip():
+        raise HTTPException(status_code=400, detail=f'Type "{club.get("name") or "the club"}" exactly to confirm bulk removal.')
+    member_ids = list(dict.fromkeys(str(value or "").strip() for value in request.member_ids if str(value or "").strip()))
+    if not member_ids:
+        raise HTTPException(status_code=400, detail="Select at least one player to remove.")
+    if len(member_ids) > 200:
+        raise HTTPException(status_code=400, detail="Remove no more than 200 players at once.")
+
+    by_id = {str(member.get("id") or "").strip(): member for member in store.get("members", []) or [] if isinstance(member, dict)}
+    selected = [by_id.get(member_id) for member_id in member_ids]
+    if any(member is None for member in selected):
+        raise HTTPException(status_code=404, detail="One or more selected players no longer exist. Refresh the roster and try again.")
+    if any(not member_in_club(member, club_id, str(club.get("name") or "")) for member in selected):
+        raise HTTPException(status_code=409, detail="One or more selected players are no longer linked to this club. Refresh the roster and try again.")
+
+    selected_users: set[int] = set()
+    with _auth_connection() as connection:
+        placeholders = ",".join("?" for _ in member_ids)
+        selected_users = {
+            int(row["id"])
+            for row in connection.execute(
+                f"SELECT id FROM app_users WHERE member_id IN ({placeholders})",
+                tuple(member_ids),
+            ).fetchall()
+        }
+    club_admins = _club_admin_user_ids(club_id)
+    if club_admins and club_admins.issubset(selected_users):
+        raise HTTPException(status_code=400, detail="Bulk removal cannot remove every club admin. Assign another club admin first.")
+
+    for member in selected:
+        keep_member, _ = _retarget_member_team_memberships(member, club)
+        fallback_primary_club_id = ""
+        remaining_club_links = list(member.get("club_memberships", []) or [])
+        if remaining_club_links:
+            fallback_primary_club_id = str(remaining_club_links[0].get("club_id") or "").strip()
+        elif keep_member:
+            remaining_team_links = [item for item in member.get("team_memberships", []) or [] if isinstance(item, dict)]
+            if remaining_team_links:
+                fallback_primary_club_id = str(remaining_team_links[0].get("club_id") or "").strip()
+        _unlink_member_from_club_auth(str(member.get("id") or ""), club_id, fallback_primary_club_id)
+
+    save_store(store)
+    names = [str(member.get("name") or "Player") for member in selected]
+    _audit_event(
+        "player.bulk_unlink",
+        "club",
+        club_id,
+        actor=actor,
+        club_id=club_id,
+        club_name=str(club.get("name") or ""),
+        details={"member_ids": member_ids, "member_names": names},
+        source="api",
+    )
+    return {
+        "message": f"Removed {len(selected)} players from {club.get('name') or 'the club'} roster. Their records and match history were kept.",
+        "removed_count": len(selected),
+        "removed_names": names,
+        "dashboard": current_dashboard(load_store(), club_id),
+    }
 
 
 @app.post("/api/admin/clubs/{club_id}/members/{member_id}/delete")

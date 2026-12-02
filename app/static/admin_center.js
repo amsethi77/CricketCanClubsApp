@@ -835,9 +835,10 @@ function renderClubDetail(dashboard) {
         .map((member) => {
           const fullName = String(member.full_name || "").trim();
           const showFull = fullName && fullName.toLowerCase() !== String(member.name || "").trim().toLowerCase();
+          const isTestPlayer = /^test(?:\s|$)/i.test(String(member.name || "")) || /^test(?:\s|$)/i.test(fullName);
           const search = [member.name, fullName, member.role, member.phone, member.team_name, member.player_id].filter(Boolean).join(" ").toLowerCase();
           return `
-            <article class="detail-card admin-member-card acr-card" data-admin-member="${escapeHtml(member.id || "")}" data-club="${escapeHtml(club.id || "")}" data-search="${escapeHtml(search)}">
+            <article class="detail-card admin-member-card acr-card" data-admin-member="${escapeHtml(member.id || "")}" data-club="${escapeHtml(club.id || "")}" data-search="${escapeHtml(search)}"${isTestPlayer ? ' data-test-player="true"' : ""}>
               <div class="acr-main">
                 <span class="acr-avatar" aria-hidden="true">${escapeHtml(initials(member.name))}</span>
                 <div class="acr-who">
@@ -851,6 +852,7 @@ function renderClubDetail(dashboard) {
                   </div>
                 </div>
                 <div class="acr-actions">
+                  ${isTestPlayer ? `<label class="acr-bulk-check"><input type="checkbox" data-test-player-check aria-label="Select ${escapeHtml(member.name || "test player")} for bulk removal" /> Select</label>` : ""}
                   <button class="acr-edit-toggle" type="button" data-roster-edit aria-expanded="false">✏️ Edit</button>
                   <button class="acr-remove-toggle" type="button" data-roster-remove aria-expanded="false">Remove</button>
                 </div>
@@ -895,6 +897,13 @@ function renderClubDetail(dashboard) {
         </div>
         ${members.length ? `<input class="acr-search" type="search" placeholder="Search name, mobile, team, Player ID..." aria-label="Search the club roster" data-roster-search />` : ""}
       </div>
+      <div class="acr-bulk-tools" data-test-bulk-tools${members.some((member) => /^test(?:\s|$)/i.test(String(member.name || "")) || /^test(?:\s|$)/i.test(String(member.full_name || ""))) ? "" : " hidden"}>
+        <p><strong data-test-player-count>${members.filter((member) => /^test(?:\s|$)/i.test(String(member.name || "")) || /^test(?:\s|$)/i.test(String(member.full_name || ""))).length}</strong> Test-named players in this club</p>
+        <div class="acr-bulk-actions">
+          <button class="secondary-button" type="button" data-select-test-players>Select all Test players</button>
+          <button class="danger-button" type="button" data-bulk-remove-test disabled>Remove selected (0)</button>
+        </div>
+      </div>
       <div class="archive-list acr-grid">
         ${memberCards}
       </div>
@@ -931,6 +940,50 @@ function bindRosterControls() {
     toggle?.addEventListener("click", () => setOpen(form.hidden));
     card.querySelector("[data-roster-cancel]")?.addEventListener("click", () => setOpen(false));
     bindRosterEdit(card);
+  });
+  const checkboxes = [...clubDetail.querySelectorAll("[data-test-player-check]")];
+  const bulkButton = clubDetail.querySelector("[data-bulk-remove-test]");
+  const updateBulkButton = () => {
+    const count = checkboxes.filter((checkbox) => checkbox.checked).length;
+    if (bulkButton) {
+      bulkButton.disabled = count === 0;
+      bulkButton.textContent = `Remove selected (${count})`;
+    }
+  };
+  checkboxes.forEach((checkbox) => checkbox.addEventListener("change", updateBulkButton));
+  clubDetail.querySelector("[data-select-test-players]")?.addEventListener("click", () => {
+    checkboxes.forEach((checkbox) => { checkbox.checked = true; });
+    updateBulkButton();
+  });
+  bulkButton?.addEventListener("click", async () => {
+    const selected = checkboxes
+      .filter((checkbox) => checkbox.checked)
+      .map((checkbox) => {
+        const card = checkbox.closest(".acr-card");
+        return { id: card?.dataset.adminMember || "", name: card?.querySelector(".acr-who strong")?.textContent?.trim() || "Test player" };
+      })
+      .filter((item) => item.id);
+    if (!selected.length) return;
+    const club = focusedClub(payload);
+    const preview = selected.slice(0, 20).map((item) => `- ${item.name}`).join("\n");
+    const more = selected.length > 20 ? `\n...and ${selected.length - 20} more` : "";
+    if (!window.confirm(`Remove ${selected.length} selected players from ${club.name || "this club"}?\n\n${preview}${more}\n\nTheir player records and match history will remain.`)) return;
+    const confirmation = window.prompt(`Type the exact club name to confirm removal from ${club.name || "this club"}:`);
+    if (confirmation !== String(club.name || "")) {
+      if (confirmation !== null) setStatus("The club name did not match. No players were removed.", "error");
+      return;
+    }
+    try {
+      bulkButton.disabled = true;
+      setActionStatus(`Removing ${selected.length} players from ${club.name}...`, "warning");
+      const result = await postJson(`/api/admin/clubs/${encodeURIComponent(club.id || "")}/members/bulk-remove`, { member_ids: selected.map((item) => item.id), confirmation }, true);
+      setStatus(result.message || `Removed ${selected.length} players from the club roster.`, "success");
+      await refreshAll();
+    } catch (error) {
+      adminError("Bulk roster removal failed.", error);
+      setStatus(error.message || "Bulk removal failed.", "error");
+      updateBulkButton();
+    }
   });
 }
 
@@ -1358,7 +1411,7 @@ function renderNameMatches(groups = []) {
 
 async function loadNameMatches() {
   try {
-    const data = await getJson("/api/admin/name-matches", true);
+    const data = await getJson(`/api/admin/name-matches?_=${Date.now()}`, true);
     renderNameMatches(data?.groups || []);
     return data?.groups || [];
   } catch (error) {

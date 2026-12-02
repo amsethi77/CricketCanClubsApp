@@ -33,6 +33,122 @@
     }
   }
 
+  // Live-page player search only returns a small list of names matching a typed query.
+  const playerSearchForm = $("homePlayerSearchForm");
+  if (playerSearchForm) {
+    const input = $("homeRecordsQuery");
+    const list = $("homePlayerSuggestions");
+    const hint = $("homePlayerSearchHint");
+    let requestId = 0;
+    let debounce = 0;
+    let suggestions = [];
+    let active = -1;
+
+    const closeSuggestions = () => {
+      list.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      active = -1;
+    };
+
+    const choose = (index) => {
+      const selected = suggestions[index];
+      if (selected?.url) window.location.assign(selected.url);
+    };
+
+    const renderSuggestions = (items) => {
+      suggestions = items;
+      active = -1;
+      list.innerHTML = items.length
+        ? items.map((item, index) => `<button type="button" role="option" aria-selected="false" class="home-player-suggestion" data-suggestion="${index}">${esc(item.name)}</button>`).join("")
+        : '<p class="home-player-suggestion-empty">No matching players.</p>';
+      list.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+    };
+
+    const searchPlayers = async () => {
+      const query = input.value.trim();
+      const mine = ++requestId;
+      if (query.length < 2) {
+        suggestions = [];
+        list.replaceChildren();
+        closeSuggestions();
+        hint.textContent = "Enter at least two letters. Suggestions match player names only.";
+        return;
+      }
+      hint.textContent = "Searching player names…";
+      try {
+        const response = await fetch(`/api/public/player-suggestions?q=${encodeURIComponent(query)}`, {
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+        if (!response.ok) throw new Error("Player search is unavailable right now.");
+        const data = await response.json();
+        if (mine !== requestId || input.value.trim() !== query) return;
+        const items = Array.isArray(data.results) ? data.results : [];
+        renderSuggestions(items);
+        hint.textContent = items.length ? `${items.length} matching player${items.length === 1 ? "" : "s"}.` : "No player names match this search.";
+      } catch (error) {
+        if (mine !== requestId) return;
+        suggestions = [];
+        renderSuggestions([]);
+        hint.textContent = error.message || "Player search is unavailable right now.";
+      }
+    };
+
+    input.addEventListener("input", () => {
+      window.clearTimeout(debounce);
+      requestId += 1;
+      suggestions = [];
+      list.replaceChildren();
+      closeSuggestions();
+      if (input.value.trim().length < 2) {
+        hint.textContent = "Enter at least two letters. Suggestions match player names only.";
+        return;
+      }
+      hint.textContent = "Searching player names…";
+      debounce = window.setTimeout(searchPlayers, 220);
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        closeSuggestions();
+        return;
+      }
+      if (!suggestions.length) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        active = (active + direction + suggestions.length) % suggestions.length;
+        list.querySelectorAll("[data-suggestion]").forEach((option, index) => {
+          option.setAttribute("aria-selected", String(index === active));
+        });
+      }
+    });
+    list.addEventListener("click", (event) => {
+      const option = event.target.closest("[data-suggestion]");
+      if (option) choose(Number(option.dataset.suggestion));
+    });
+    playerSearchForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (input.value.trim().length < 2) {
+        suggestions = [];
+        list.replaceChildren();
+        closeSuggestions();
+        hint.textContent = "Enter at least two letters to search player names.";
+        input.focus();
+        return;
+      }
+      if (suggestions.length) {
+        choose(active >= 0 ? active : 0);
+      } else {
+        window.clearTimeout(debounce);
+        void searchPlayers().then(() => choose(0));
+      }
+    });
+    document.addEventListener("click", (event) => {
+      if (!playerSearchForm.contains(event.target)) closeSuggestions();
+    });
+  }
+
   function shortDate(iso) {
     const [y, m, d] = String(iso || "").split("-").map(Number);
     if (!y || !m || !d) return "Date TBD";

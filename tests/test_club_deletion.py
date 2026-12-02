@@ -68,6 +68,106 @@ class ClubDeletionTests(unittest.TestCase):
         self.assertFalse(member_in_club(member, "club-test-dummy", "TEST Dummy Club"))
         self.assertTrue(member_in_club(member, "club-heartlake", "Heartlake Cricket Club"))
 
+    def test_unlink_clears_legacy_primary_only_test_player(self) -> None:
+        member = {
+            "id": "test-player-primary-only",
+            "name": "Test Player Primary Only",
+            "team_name": "TEST Dummy Club",
+            "primary_club_id": "club-test-dummy",
+            "primary_club_name": "TEST Dummy Club",
+        }
+
+        keep_member, removed_name = main._retarget_member_team_memberships(member, self.removed_club)
+
+        self.assertFalse(keep_member)
+        self.assertEqual(removed_name, "Test Player Primary Only")
+        self.assertEqual(member["primary_club_id"], "")
+        self.assertFalse(member_in_club(member, "club-test-dummy", "TEST Dummy Club"))
+
+    def test_unlink_removes_legacy_string_team_link_and_keeps_other_team(self) -> None:
+        member = {
+            "id": "test-player-string-links",
+            "name": "Test Player String Links",
+            "primary_club_id": "club-test-dummy",
+            "primary_club_name": "TEST Dummy Club",
+            "team_memberships": ["TEST Dummy Club", "Heartlake Cricket Club"],
+        }
+
+        keep_member, _ = main._retarget_member_team_memberships(member, self.removed_club)
+
+        self.assertTrue(keep_member)
+        self.assertEqual(member["team_memberships"], ["Heartlake Cricket Club"])
+        self.assertFalse(member_in_club(member, "club-test-dummy", "TEST Dummy Club"))
+        self.assertTrue(member_in_club(member, "club-heartlake", "Heartlake Cricket Club"))
+
+    def test_club_admin_can_remove_roster_player_from_their_club(self) -> None:
+        user = {"id": 8, "role": "club_admin"}
+        club = dict(self.removed_club)
+        member = {
+            "id": "test-player-primary-only",
+            "name": "Test Player Primary Only",
+            "team_name": "TEST Dummy Club",
+            "primary_club_id": "club-test-dummy",
+            "primary_club_name": "TEST Dummy Club",
+        }
+        store = {"clubs": [club], "members": [member]}
+        with (
+            patch.object(main, "_auth_user_from_token", return_value=(user, "club-test-dummy")),
+            patch.object(main, "load_store", side_effect=[store, store]),
+            patch.object(main, "_club_for_people", return_value=club) as club_access,
+            patch.object(main, "_require_superadmin", side_effect=AssertionError("must allow club admin")),
+            patch.object(main, "_unlink_member_from_club_auth"),
+            patch.object(main, "save_store"),
+            patch.object(main, "_audit_event"),
+            patch.object(main, "current_dashboard", return_value={}),
+        ):
+            result = main._delete_club_member_core("club-test-dummy", member["id"], "token", "Test Player Primary Only")
+
+        club_access.assert_called_once_with(user, store, "club-test-dummy")
+        self.assertIn("removed from TEST Dummy Club", result["message"])
+        self.assertFalse(member_in_club(member, "club-test-dummy", "TEST Dummy Club"))
+
+    def test_bulk_remove_unlinks_selected_test_players_and_keeps_records(self) -> None:
+        user = {"id": 8, "role": "club_admin"}
+        club = dict(self.removed_club)
+        members = [
+            {"id": "test-a", "name": "Test Player A", "primary_club_id": "club-test-dummy", "primary_club_name": "TEST Dummy Club"},
+            {"id": "test-b", "name": "Test Player B", "primary_club_id": "club-test-dummy", "primary_club_name": "TEST Dummy Club"},
+        ]
+        store = {"clubs": [club], "members": members, "fixtures": [{"id": "kept-match"}]}
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def execute(self, *_args):
+                return self
+
+            def fetchall(self):
+                return []
+
+        request = main.BulkRemoveClubMembersRequest(member_ids=["test-a", "test-b"], confirmation="TEST Dummy Club")
+        with (
+            patch.object(main, "_auth_user_from_token", return_value=(user, "club-test-dummy")),
+            patch.object(main, "load_store", side_effect=[store, store]),
+            patch.object(main, "_club_for_people", return_value=club),
+            patch.object(main, "_auth_connection", side_effect=lambda: FakeConnection()),
+            patch.object(main, "_club_admin_user_ids", return_value=set()),
+            patch.object(main, "_unlink_member_from_club_auth"),
+            patch.object(main, "save_store"),
+            patch.object(main, "_audit_event"),
+            patch.object(main, "current_dashboard", return_value={"members": []}),
+        ):
+            result = main.bulk_remove_club_members("club-test-dummy", request, "token")
+
+        self.assertEqual(result["removed_count"], 2)
+        self.assertEqual(result["removed_names"], ["Test Player A", "Test Player B"])
+        self.assertEqual(store["fixtures"], [{"id": "kept-match"}])
+        self.assertTrue(all(not member_in_club(member, "club-test-dummy", "TEST Dummy Club") for member in members))
+
     def test_club_deletion_uses_existing_default_not_first_alphabetical_club(self) -> None:
         store = {
             "clubs": [
