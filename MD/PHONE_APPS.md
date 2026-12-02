@@ -54,6 +54,7 @@ Try it, cloud builds and store submission: see `mobile/README.md`. In short:
 logo when Amit has one: `mobile/assets/icon.png` (1024x1024, no transparency) and the `android-icon-*.png` files.
 
 ## After launch
+- The iOS and Android web views show the live public match badge with active viewers and cumulative score-check hits. Those counts refresh with the existing 10-second live-match polling and require no separate phone-native code.
 - Push notifications (live score updates, scorecard published): `expo-notifications` + Expo's push service, plus
   sending from the website.
 - Native screens, starting with live scoring (works offline at the ground).

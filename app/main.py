@@ -45,6 +45,7 @@ from pydantic import BaseModel, Field
 
 import sqlite3
 import logging
+import ipaddress
 
 logger = logging.getLogger("CricketClubApp")
 
@@ -601,17 +602,24 @@ def _require_page_session(request: Request) -> tuple[sqlite3.Row, str] | Redirec
 
 def _site_visitor_key(request: Request, visitor_id: str | None = None) -> str:
     ensure_auth_schema()
-    token = _auth_token_from_request(request)
-    if token:
-        with _auth_connection() as connection:
-            row = connection.execute(
-                "SELECT user_id FROM app_auth_sessions WHERE token = ? AND ended_at IS NULL",
-                (token,),
-            ).fetchone()
-        if row:
-            return f"user:{int(row['user_id'])}"
-    clean_id = str(visitor_id or getattr(request.state, "cc_visitor_id", "") or "").strip()
-    return "visitor:" + hashlib.sha256(clean_id.encode("utf-8")).hexdigest()
+    remote_ip = ""
+    forwarded = str(request.headers.get("x-forwarded-for") or "").strip()
+    candidates = [
+        forwarded.split(",", 1)[0].strip() if forwarded else "",
+        str(request.headers.get("x-real-ip") or "").strip(),
+        str(request.headers.get("cf-connecting-ip") or "").strip(),
+        str(request.client.host if request.client else "").strip(),
+    ]
+    for candidate in candidates:
+        try:
+            remote_ip = str(ipaddress.ip_address(candidate))
+            break
+        except ValueError:
+            continue
+    if not remote_ip:
+        clean_id = str(visitor_id or getattr(request.state, "cc_visitor_id", "") or "").strip()
+        remote_ip = clean_id or "unknown"
+    return "ip:" + hashlib.sha256(remote_ip.encode("utf-8")).hexdigest()
 
 
 def _record_site_visit(request: Request, visitor_id: str, page_path: str) -> None:
@@ -633,21 +641,30 @@ def _record_site_visit(request: Request, visitor_id: str, page_path: str) -> Non
         )
 
 
-def _touch_live_match_viewer(match_id: str, request: Request) -> int:
+def _touch_live_match_viewer(match_id: str, request: Request) -> tuple[int, int]:
     ensure_auth_schema()
     now = datetime.now(timezone.utc).replace(microsecond=0)
     timestamp = now.isoformat().replace("+00:00", "Z")
     active_since = (now - timedelta(seconds=45)).isoformat().replace("+00:00", "Z")
+    hit_session_since = (now - timedelta(minutes=30)).isoformat().replace("+00:00", "Z")
     visitor_key = _site_visitor_key(request)
     with _auth_connection() as connection:
-        connection.execute(
-            """
-            INSERT INTO app_live_match_viewers(match_id, visitor_key, last_seen_at)
-            VALUES (?, ?, ?)
-            ON CONFLICT(match_id, visitor_key) DO UPDATE SET last_seen_at = excluded.last_seen_at
-            """,
-            (str(match_id), visitor_key, timestamp),
-        )
+        existing = connection.execute(
+            "SELECT last_seen_at, hit_count FROM app_live_match_viewers WHERE match_id = ? AND visitor_key = ?",
+            (str(match_id), visitor_key),
+        ).fetchone()
+        if existing:
+            old_hit_count = int(existing["hit_count"] or 1)
+            add_hit = 1 if str(existing["last_seen_at"] or "") < hit_session_since else 0
+            connection.execute(
+                "UPDATE app_live_match_viewers SET last_seen_at = ?, hit_count = ? WHERE match_id = ? AND visitor_key = ?",
+                (timestamp, old_hit_count + add_hit, str(match_id), visitor_key),
+            )
+        else:
+            connection.execute(
+                "INSERT INTO app_live_match_viewers(match_id, visitor_key, last_seen_at, hit_count) VALUES (?, ?, ?, 1)",
+                (str(match_id), visitor_key, timestamp),
+            )
         connection.execute(
             "DELETE FROM app_live_match_viewers WHERE last_seen_at < ?",
             ((now - timedelta(days=1)).isoformat().replace("+00:00", "Z"),),
@@ -656,7 +673,11 @@ def _touch_live_match_viewer(match_id: str, request: Request) -> int:
             "SELECT COUNT(*) FROM app_live_match_viewers WHERE match_id = ? AND last_seen_at >= ?",
             (str(match_id), active_since),
         ).fetchone()
-    return int(row[0] or 0)
+        hit_row = connection.execute(
+            "SELECT COALESCE(SUM(hit_count), 0) FROM app_live_match_viewers WHERE match_id = ?",
+            (str(match_id),),
+        ).fetchone()
+    return int(row[0] or 0), int(hit_row[0] or 0)
 
 def _auth_identifier_candidates(identifier: str) -> list[str]:
     clean = str(identifier or "").strip()
@@ -2234,6 +2255,7 @@ def ensure_auth_schema() -> None:
               match_id TEXT NOT NULL,
               visitor_key TEXT NOT NULL,
               last_seen_at TEXT NOT NULL,
+              hit_count INTEGER NOT NULL DEFAULT 1,
               PRIMARY KEY (match_id, visitor_key)
             );
 
@@ -2306,6 +2328,9 @@ def ensure_auth_schema() -> None:
                 merge_request_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(app_merge_requests)").fetchall()}
                 if "keep_member_id" not in merge_request_columns:
                     connection.execute("ALTER TABLE app_merge_requests ADD COLUMN keep_member_id TEXT")
+                live_viewer_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(app_live_match_viewers)").fetchall()}
+                if "hit_count" not in live_viewer_columns:
+                    connection.execute("ALTER TABLE app_live_match_viewers ADD COLUMN hit_count INTEGER NOT NULL DEFAULT 1")
 
                 connection.execute("CREATE INDEX IF NOT EXISTS idx_app_users_player_id ON app_users(player_id)")
                 _seed_role_catalog(connection)
@@ -7966,7 +7991,9 @@ def public_match(
         str(match.get("status") or "").strip().lower() == "completed"
         or str(match.get("result") or "").strip().lower() not in {"", "tbd"}
     )
-    match["live_viewers"] = _touch_live_match_viewer(match_id, request) if has_started and not is_completed else 0
+    live_viewers, live_view_hits = _touch_live_match_viewer(match_id, request) if has_started and not is_completed else (0, 0)
+    match["live_viewers"] = live_viewers
+    match["live_view_hits"] = live_view_hits
     can_delete_incomplete = False
     can_delete_completed = False
     token = _auth_token_from_request(request, x_auth_token)
@@ -8456,7 +8483,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
                   </div>
                   <button id="adminTrafficRefreshButton" class="secondary-button" type="button">Refresh</button>
                 </div>
-                <p class="lede">Distinct signed-in accounts or anonymous browsers, grouped in the {html.escape(APP_TIMEZONE)} time zone.</p>
+                <p class="lede">Unique remote IP addresses, grouped in the {html.escape(APP_TIMEZONE)} time zone.</p>
                 <div id="adminTrafficSummary" class="summary-grid compact-summary-grid"><p class="empty-state">Loading traffic...</p></div>
                 <p id="adminTrafficPeak" class="lede"></p>
                 <div class="toolbar-actions" role="group" aria-label="Visitor reporting period">

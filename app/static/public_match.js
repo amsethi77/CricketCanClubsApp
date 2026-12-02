@@ -321,8 +321,9 @@
       : "";
     const showViewerCount = !done && (isLive || inBreak || Number(match.live_viewers || 0) > 0);
     const viewerCount = Math.max(0, Number(match.live_viewers || 0));
+    const viewHits = Math.max(0, Number(match.live_view_hits || 0));
     const viewerBadge = showViewerCount
-      ? `<span class="pm-watch-count" aria-label="${viewerCount} watching live">${viewerCount} watching</span>`
+      ? `<span class="pm-watch-count" aria-label="${viewerCount} watching live, ${viewHits} score checks">${viewerCount} watching · ${viewHits} checks</span>`
       : "";
     // CRR / RRR / last 5 overs right under the situation, like Cricbuzz
     let rates = "";
