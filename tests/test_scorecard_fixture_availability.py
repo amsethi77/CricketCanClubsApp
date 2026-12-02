@@ -152,6 +152,38 @@ class ScorecardFixtureAvailabilityTests(unittest.TestCase):
             main.player_availability_data("token")
             self.assertEqual(len(saved), 1)
 
+    def test_availability_shows_all_fixtures_in_active_season_only(self):
+        store, _ = example()
+        store["clubs"][0]["season"] = "2026 Season"
+        store["fixtures"][0]["season_year"] = "2026"
+        store["fixtures"].append({
+            "id": "f-upcoming", "club_id": "a", "club_name": "Alpha", "opponent": "Beta",
+            "date": (main._current_local_date() + timedelta(days=10)).isoformat(), "season_year": "2026",
+            "status": "Scheduled", "availability_statuses": {}, "details": {},
+        })
+        store["fixtures"].append({
+            "id": "f-old", "club_id": "a", "club_name": "Alpha", "opponent": "Beta",
+            "date": "2025-06-01", "season_year": "2025", "status": "Completed",
+            "availability_statuses": {}, "details": {},
+        })
+        with (
+            patch.object(main, "_auth_user_from_token", return_value=({"id": 7}, "a")),
+            patch.object(main, "load_store", return_value=store),
+            patch.object(main, "_past_fixture_scorecard_urls", return_value={}),
+            patch.object(main, "_public_scorecards", return_value=[]),
+            patch.object(main, "_member_for_user", return_value=store["members"][0]),
+            patch.object(main, "_auth_user_payload", return_value={}),
+            patch.object(main, "_sorted_club_choices", return_value=[]),
+            patch.object(main, "_player_season_availability", return_value={}),
+        ):
+            result = main.player_availability_data("token")
+
+        fixtures = {fixture["id"]: fixture for fixture in result["fixtures"]}
+        self.assertEqual(set(fixtures), {"f1", "f-upcoming"})
+        self.assertTrue(fixtures["f1"]["availability_read_only"])
+        self.assertFalse(fixtures["f1"]["availability_participated"])
+        self.assertFalse(fixtures["f-upcoming"]["availability_read_only"])
+
     def test_same_day_played_availability_cannot_be_changed_by_post(self):
         store, card = example()
         store["fixtures"][0]["date"] = card["date"] = main._current_local_date().isoformat()

@@ -540,6 +540,28 @@ function renderSharedBottomNav(user = null) {
   }
   // No floating button on the Assistant page itself.
   fab.hidden = currentPath === "/dashboard/widgets/assistant";
+  if (!fab.dataset.tableGuardReady) {
+    fab.dataset.tableGuardReady = "1";
+    let guardFrame = 0;
+    const guardAssistantAgainstTables = () => {
+      if (guardFrame) return;
+      guardFrame = window.requestAnimationFrame(() => {
+        guardFrame = 0;
+        if (currentPath === "/dashboard/widgets/assistant") return;
+        const fabRect = fab.getBoundingClientRect();
+        const tableSelectors = ".pm-table-wrap, .rankings-table-wrap, .rc-table-wrap, .sc-table-wrap, .table-wrap, .review-table-wrap";
+        const coversTable = Array.from(document.querySelectorAll(tableSelectors)).some((table) => {
+          const rect = table.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && fabRect.left < rect.right && fabRect.right > rect.left && fabRect.top < rect.bottom && fabRect.bottom > rect.top;
+        });
+        fab.classList.toggle("is-table-obscured", coversTable);
+      });
+    };
+    window.addEventListener("scroll", guardAssistantAgainstTables, { passive: true });
+    window.addEventListener("resize", guardAssistantAgainstTables, { passive: true });
+    new MutationObserver(guardAssistantAgainstTables).observe(document.body, { childList: true, subtree: true });
+    guardAssistantAgainstTables();
+  }
   return nav;
 }
 

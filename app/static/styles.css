@@ -1,33 +1,43 @@
-@import url("https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Manrope:wght@500;600;700;800&display=swap");
+
+/* Global typography refinement: keep text calm and readable, and use medium
+   weight for key labels and figures instead of heavy bold across the app. */
+body :not(#typography-weight-reset) {
+  font-weight: 400 !important;
+}
+
+body :not(#typography-weight-reset):is(h1, h2, h3, h4, h5, h6, strong, b, th, .score, .score-value, .stat-value, .metric-value) {
+  font-weight: 500 !important;
+}
 
 :root {
-  --sports-canvas: #f8f9fa;
-  --sports-ink: #1a1a1a;
-  --sports-muted: #6c757d;
-  --sports-crimson: #d32f2f;
-  --sports-crimson-deep: #9a1b1b;
-  --sports-line: #eaeaea;
-  --sports-shadow: 0 12px 32px rgba(26, 26, 26, 0.055);
-  --font-sports-display: "Roboto", Impact, sans-serif;
-  --font-sports-ui: "Roboto", "Segoe UI", system-ui, sans-serif;
-  --font-sports-data: "Roboto", "SFMono-Regular", Consolas, monospace;
-  --bg: #eff6ff;
-  --panel: rgba(255, 255, 255, 0.88);
+  --sports-canvas: #f4f6f8;
+  --sports-ink: #101b2d;
+  --sports-muted: #697586;
+  --sports-crimson: #d62839;
+  --sports-crimson-deep: #a7192a;
+  --sports-line: #e1e5eb;
+  --sports-shadow: 0 12px 32px rgba(16, 27, 45, 0.07);
+  --font-sports-display: "Manrope", "Arial Narrow", sans-serif;
+  --font-sports-ui: "Inter", system-ui, sans-serif;
+  --font-sports-data: "Inter", "SFMono-Regular", Consolas, monospace;
+  --bg: #f4f6f8;
+  --panel: rgba(255, 255, 255, 0.96);
   --panel-strong: #ffffff;
-  --panel-soft: rgba(239, 247, 255, 0.98);
-  --line: rgba(24, 63, 124, 0.14);
-  --line-strong: rgba(24, 63, 124, 0.28);
-  --text: #132742;
-  --muted: #5f7491;
-  --blue: #65b5ff;
-  --blue-deep: #1f6fe5;
-  --blue-soft: #dceeff;
-  --red: #d61f42;
-  --red-deep: #ac1230;
-  --red-soft: #ffe2e8;
+  --panel-soft: #f4f6f8;
+  --line: #e1e5eb;
+  --line-strong: #c7ced8;
+  --text: #101b2d;
+  --muted: #697586;
+  --blue: #101b2d;
+  --blue-deep: #101b2d;
+  --blue-soft: #e9edf2;
+  --red: #d62839;
+  --red-deep: #a7192a;
+  --red-soft: #fbe8eb;
   --white: #ffffff;
-  --shadow: 0 28px 76px rgba(31, 65, 122, 0.14);
-  --shadow-soft: 0 14px 30px rgba(31, 65, 122, 0.09);
+  --shadow: 0 24px 64px rgba(16, 27, 45, 0.1);
+  --shadow-soft: 0 12px 28px rgba(16, 27, 45, 0.07);
 }
 
 * {
@@ -48,7 +58,7 @@ body {
 }
 
 .sports-title {
-  font-family: var(--font-sports-ui);
+  font-family: var(--font-sports-display);
   font-size: clamp(0.75rem, 1.35vw, 1.025rem);
   font-weight: 700;
   line-height: 1.16;
@@ -514,7 +524,7 @@ table td {
 .quick-nav a:hover {
   transform: translateY(-1px);
   border-color: rgba(214, 40, 57, 0.22);
-  background: linear-gradient(135deg, rgba(214, 40, 57, 0.12), rgba(90, 167, 255, 0.12));
+  background: rgba(214, 40, 57, 0.08);
 }
 
 .page-topbar {
@@ -1176,28 +1186,28 @@ body[data-dashboard-widget="assistant"] .dashboard > .panel[data-widget-name="as
 }
 
 .score-button-blue {
-  background: linear-gradient(135deg, var(--blue-deep), #4d9cff);
+  background: var(--blue-deep);
   color: var(--white);
 }
 
 .score-button-green {
-  background: linear-gradient(135deg, #12803f, #22c55e);
+  background: #697586;
   color: var(--white);
 }
 
 .score-button-red {
-  background: linear-gradient(135deg, var(--red-deep), #ef4444);
+  background: var(--red-deep);
   color: var(--white);
 }
 
 .score-button-yellow {
-  background: linear-gradient(135deg, #eab308, #f59e0b);
-  color: var(--white);
+  background: #e9edf2;
+  color: var(--text);
 }
 
 .score-button-purple {
-  background: linear-gradient(135deg, #7c3aed, #a855f7);
-  color: var(--white);
+  background: #e9edf2;
+  color: var(--text);
 }
 
 .recent-balls-shell {
@@ -1235,28 +1245,28 @@ body[data-dashboard-widget="assistant"] .dashboard > .panel[data-widget-name="as
 }
 
 .ball-chip-blue {
-  background: linear-gradient(135deg, var(--blue-deep), #4d9cff);
+  background: var(--blue-deep);
   color: var(--white);
 }
 
 .ball-chip-green {
-  background: linear-gradient(135deg, #12803f, #22c55e);
+  background: #697586;
   color: var(--white);
 }
 
 .ball-chip-red {
-  background: linear-gradient(135deg, var(--red-deep), #ef4444);
+  background: var(--red-deep);
   color: var(--white);
 }
 
 .ball-chip-yellow {
-  background: linear-gradient(135deg, #eab308, #f59e0b);
-  color: var(--white);
+  background: #e9edf2;
+  color: var(--text);
 }
 
 .ball-chip-purple {
-  background: linear-gradient(135deg, #7c3aed, #a855f7);
-  color: var(--white);
+  background: #e9edf2;
+  color: var(--text);
 }
 
 .recent-ball-empty {
@@ -1283,7 +1293,7 @@ p {
 
 h1,
 h2 {
-  font-family: "Roboto", Georgia, "Times New Roman", serif;
+  font-family: var(--font-sports-display);
 }
 
 h1 {
@@ -1375,7 +1385,7 @@ h1 {
 }
 
 .signin-widget-head h3 {
-  font-family: "Roboto", Georgia, "Times New Roman", serif;
+  font-family: var(--font-sports-display);
   font-size: 1.1rem;
   line-height: 1.15;
 }
@@ -5059,8 +5069,8 @@ button:hover,
     width: 24px;
     height: 24px;
     border-radius: 999px;
-    background: rgba(90, 167, 255, 0.12);
-    border: 1px solid rgba(90, 167, 255, 0.18);
+    background: rgba(16, 27, 45, 0.06);
+    border: 1px solid rgba(16, 27, 45, 0.1);
     font-size: 1rem;
     line-height: 1;
     flex: 0 0 auto;
@@ -7137,6 +7147,11 @@ html body .assistant-fab[hidden] {
   display: none !important;
 }
 
+html body .assistant-fab.is-table-obscured {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 @media (max-width: 760px) {
   .admin-review-workspace {
     grid-template-columns: minmax(0, 1fr);
@@ -7187,17 +7202,17 @@ body[data-can-manage="0"] #performance .three-column-grid { grid-template-column
 .stats-pro { margin: 18px 0; }
 .stats-pro-card { display: grid; gap: 10px; padding: 18px; border-radius: 18px; border: 1px solid rgba(148, 163, 184, 0.35); background: var(--surface, #fff); }
 .stats-pro-card h3 { margin: 0; }
-.stats-pro-locked { background: linear-gradient(135deg, rgba(225, 29, 72, 0.06), rgba(124, 58, 237, 0.06)); }
+.stats-pro-locked { background: #f4f6f8; }
 .stats-pro-locked .primary-button { justify-self: start; }
 /* Captains: wins and losses (Nov 16 2026) */
 .stats-captains .cap-sum, .stats-captains .cap-note { margin: 0; color: #5c6f8a; font-size: 0.9rem; }
 .stats-captains .cap-note { font-size: 0.8rem; }
-.stats-captains .cap-w { color: #15803d; }
+.stats-captains .cap-w { color: #d62839; }
 .stats-captains .cap-l { color: #b91c1c; }
 .stats-captains td, .stats-captains th { white-space: nowrap; }
 .stats-captains .cap-bar { display: flex; width: 90px; height: 5px; margin-top: 4px; border-radius: 3px; overflow: hidden; background: #e5e7eb; }
 .stats-captains .cap-bar i { display: block; height: 100%; }
-.stats-captains .cap-won { background: #22c55e; }
+.stats-captains .cap-won { background: #d62839; }
 .stats-captains .stats-pro-table { width: 100%; }
 @media (max-width: 640px) {
   .stats-captains .stats-pro-table th, .stats-captains .stats-pro-table td { padding: 8px 5px; font-size: 0.85rem; }

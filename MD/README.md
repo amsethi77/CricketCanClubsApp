@@ -71,8 +71,21 @@ These rules are the source of truth for the current implementation. If older log
 
 This section captures the user requirements in the order they were given and refined during the build.
 
+### December 2026 CricketCanClubs visual direction
+- Use a dark navy base, white/grey surfaces, and red as the single accent for live matches, primary actions, and winners; completed match states use grey.
+- Use Manrope for headings, Inter for body text, and tabular numerals for scores so numbers stay aligned.
+- Keep typography professional and restrained: normal-weight body text with medium-weight headings, labels and score figures; avoid heavy bold styling.
+- Set page title headers to 18px and section titles to 16px for a compact hierarchy across phone and laptop screens.
+- Keep section titles such as "Main-club fixtures" compact at 16px because the previous title styling still looked too large.
+- Apply the same compact 16px size to all section titles and 15px to smaller subheadings across pages, rather than only that example.
+- On live pages, keep the score and match state first, followed by the latest event and then the detailed scorecard. Keep mobile navigation and scoring controls thumb-friendly, keep tables horizontally scrollable, and stop the floating assistant from covering data.
+- Give clubs a consistent identity badge and show a stable Club ID in Club Maintenance. Use initials when no club logo or player photo exists; add real imagery and loading/empty states as the relevant pages are updated.
+- Present rankings and player records with a clear top 10, minimum-match qualification, recent form, role badges and player spotlights instead of dense number lists.
+- Public batting and bowling rankings require at least three matches in that season; signed-in players below the threshold still see their own row and the number of matches needed.
+
 ### November 2026 scorecards and player availability
 - Fix Player Availability so players who played are marked Available and a matching uploaded scorecard updates the scheduled fixture, whether the fixture was created by a captain or a club admin.
+- Player Availability shows every fixture from the selected club's active season, including past fixtures as read-only; fixtures from prior seasons disappear when the club advances to a new season.
 
 ### November 2026 exclude databases from Git
 - Update Git ignore rules so database files and backups do not get pushed to GitHub.
@@ -943,7 +956,7 @@ Request (Amit, Nov 5 2026): "We need a backup plan for the DB, once we go live w
 - The signed-in `/clubs` page limits superadmins to their current club; they manage and select other registered clubs through Admin Center. The Admin Center club selector continues to include all registered clubs.
 - The club dashboard is now club-focused and removes the in-page club picker so it reflects the selected club only.
 - Season setup stores fixtures with their own season year so `2026` and `2027` schedules can coexist.
-- Player availability is shown against the selected club's active season fixtures after login. Historical scorebook appearances and participants on matched published uploaded scorecards are persisted as Available and displayed read-only in My availability, including for the opposing club. Named batters, bowlers, fielders in recognizable dismissals and players listed as did not bat are included when their identity and side can be resolved.
+- Player availability is shown against every fixture in the selected club's active season after login, including past matches as read-only; moving the club to a new season removes the prior season from this view. Past fixtures say "Participation recorded" only when the player took part; other closed fixtures say availability is closed. Historical scorebook appearances and participants on matched published uploaded scorecards are persisted as Available and displayed read-only in My availability, including for the opposing club. Named batters, bowlers, fielders in recognizable dismissals and players listed as did not bat are included when their identity and side can be resolved.
 - My availability (`/player-availability`, `player_availability.js`): newest match first (Nov 19 2026). A played match has a **📋 View scorecard** button (Nov 20 2026, Dhruvika: "Attach the scorecard with that complete fixture") that opens its scorecard - the uploaded card linked to the fixture (`_past_fixture_scorecard_urls`), else the live-scored card (`/scorecards/f-<fixture id>`); `GET /api/player/availability-data` gives each fixture `scorecard_url` ("" when there is none yet).
 - Published scorecards reconcile with fixtures created by either captains or club admins: an explicit fixture reference wins; otherwise the card needs a trusted match date, both teams and an unambiguous same-day fixture and scorecard. Future fixtures and unpublished cards are not matched. Existing fixture scores are not overwritten. A same-day card without a result records participation but does not complete the fixture. Previously recorded availability is not automatically removed if a card is later changed or unpublished.
 - The clubs page now shows a player snapshot plus year-wise and club-wise summary tables using cached SQLite stats.
@@ -1137,6 +1150,7 @@ When reviewing imported historical scorecards, use prompts or pasted review note
 ## Admin Center Controls
 
 - Admin Center uses a section menu for Club Maintenance, Overview, Unique Visitors, Scorecard Tools, Archives, Audit Log, and Fixtures. Club Maintenance opens by default and holds the club selector, disable/re-enable actions, permanent deletion, and roster cleanup.
+- Admin Center -> Clubs shows each club's stable database ID, aliases, and existing edit / merge tools. Merging keeps the destination ID, carries old names as aliases, and routes old club IDs through the merge map; it relinks club records as documented under "Club management and merging clubs".
 - Superadmins can disable a club from its Admin Center detail card after typing its exact name. A disabled club remains stored with its match history, is hidden from public and regular-user club choices, and its members cannot select or use it. Superadmins can still select the club in Admin Center and re-enable it. Permanent deletion remains a separate destructive action.
 - The client-rendered Club Maintenance card must show the club's active/disabled status and the matching Disable club or Re-enable club form after each club load, alongside the permanent-delete form.
 
@@ -1315,6 +1329,13 @@ This section documents the work done in September 2026. See "Change log" at the 
 - If the chosen season has no numbers yet but another season has, a note says "No numbers for 2026 yet" with a **See 2025** button.
 - Numbers come from published scorecards and matches scored in the app; a fresh database shows empty rankings until scorecards are published.
 
+### Public rankings qualification (Dec 2026)
+- The top 10 batting and bowling lists require at least three matches in the selected season. Positions are ranked only among qualified players. A signed-in player below the threshold still sees their own row with the number of matches needed; a qualified player with no runs / wickets sees the existing prompt to score a run / take a wicket.
+- `GET /api/rankings` returns `minimum_matches: 3` so the web, iOS and Android clients can explain the same qualification rule.
+- Player rows use initials badges when no photo is available. Club standings show each club's last five decided results (W/L, newest first) as form chips.
+- Batting and bowling leader rows include per-season runs / wickets for up to five seasons, shown as compact red sparklines.
+- Club tiles have a stable club-color initials badge and show the saved city, country and home ground. Club logos and a home hero photograph are not configured in this pass.
+
 ### AI Assistant knows your club (Oct 20 2026)
 - Request: "train AI assistant to do better".
 - Every question answered by Gemini now gets a short club snapshot (`_assistant_club_snapshot` in `main.py`): club, season, today's date, who is asking, player names, upcoming matches, recent results, the latest published scorecards (scores, top scorer, best bowling), the top 5 run scorers and wicket takers for the last two seasons with numbers, and the asker's own season numbers. Names and cricket numbers only, never phone, email or age.
@@ -1324,6 +1345,7 @@ This section documents the work done in September 2026. See "Change log" at the 
 - Club rankings, selected-year Home rankings, and club Stats are calculated from the scorebook innings for the selected club. Batting counts only when that club is batting; wickets and catches count only when that club is bowling/fielding. Highest scores and milestones use the same team-side filter. The combined fixture performance list contains both teams and must not be used as-is for club rankings.
 - Players with appearances for two clubs retain their stats for each club, based on the side they played on in each scorebook. For old fixtures without scorebook innings, only known club members' manually entered performances are included. A club also receives its players' scorebook stats from an opponent-owned fixture when its team is recorded as batting or bowling; fixture ownership remains with the original club.
 - The dashboard's player summary and season-by-season rows are scoped to the selected club as well. The focused-club snapshot uses the fresh filtered rankings instead of stale materialized top-batter rows. Cross-club history remains available in player profiles, where memberships are shown separately. A club dashboard also includes an opponent-owned match when its scorebook records the focused club playing, while retaining the original fixture owner. Signed-in Rankings uses the focused club roster; public Rankings remains global.
+- Public `/rankings` batting and bowling lists require three matches in the season. A signed-in player below that threshold still sees their own row and the exact number of matches needed.
 - Built-in answers (no AI needed): "where are the stats" and the new "switch club" (Clubs in the menu).
 
 ### Availability requests and match reminders (Oct 29 2026)
@@ -1427,6 +1449,7 @@ Bugs found and fixed:
   - Scoreboard: LIVE / RESULT, both teams, batting side's score and overs (e.g. 65/2 (4.1/20 ov)), CRR, target and RRR, the other side's score, "Afghans yet to bat · 95 balls left" or "Tigers need 13 from 3 balls", the two batters (* on strike), the current bowler's figures, this over, the result when finished, and when it was last updated.
   - Scorecard with a tab per innings: one row per batter (R, B, 4s, 6s, SR, with "c Ali b Huron" / "b Shahid" / "batting *"), Extras (wd, nb, b, lb), Total with overs and run rate, Yet to bat (from the line-ups, now in `/api/public/match/{id}` as names only), Fall of wickets, and one row per bowler (O, M, R, W, Econ).
   - Ball by ball: latest first, with cricket ball numbers (4.1 = 1st ball of the 5th over) and short commentary ("Vraj to Ravi, FOUR!"), plus the scorer's own notes.
+- The score header stays visible while scrolling, with a one-line latest delivery under the match state. The first request shows a score-shaped skeleton; reduced-motion settings disable its shimmer. Score figures use tabular numerals and fit phone widths.
 - Still refreshes every 15 seconds while live and celebrates fours, sixes, wickets, fifties and hundreds. The old "availability / selected XI / published performances" boxes are gone from this page (they belong to the club pages).
 - Tested at phone size with an 11-a-side match (27 balls with a wide, a no ball, byes, two wickets) and a 1-over chase.
 
@@ -1764,6 +1787,12 @@ data (`/home/site/cricketcanclubs/cricketclubapp.db`), Key Vault (Gemini key) an
 `scripts/deploy_azure.sh` still works for a manual deploy.
 
 ## Change log
+
+- 2026-12-01: **Page title headers reduced to 18px** (Dhruvika: "I don't like the headers, title font size it still too big"). Shared page title headings use a fixed 18px size at phone and laptop widths; section headings keep their separate hierarchy. Check Home, Clubs, Rankings and live score at 390px and laptop width.
+- 2026-12-01: **Section title sizes made consistent** (Dhruvika: "and similar ones"). All section h2 titles use 16px and h3 subheadings use 15px across the shared page shells; page titles remain 18px.
+- 2026-12-01: **Player Availability shows the full active season** (Dhruvika: "should show all the fixtures in the matches should match for that season like 2026 and when season finishes to 2027 then they should dissappear"). `/player-availability` now includes every selected-club fixture in its active season, keeps past matches read-only, hides fixtures from older seasons, and rejects availability updates outside the active season.
+- 2026-12-01: **Refined typography** (Dhruvika: "Please remove the bold from the font and give it a professional look and feel" and "change font size by 2 points less of the headers"). Shared typography now uses regular text and medium emphasis for headings, key labels and scores; heading scale is reduced slightly; stylesheet cache versions were refreshed. Check the Home, Clubs, Rankings and live score pages at 390px and laptop width for legibility.
+- 2026-12-01: **CricketCanClubs shared visual direction** (Dhruvika: navy + white + red, Manrope / Inter, steady tabular scores, mobile-first live pages, club/player identity, and story-led stats). Shared styles use navy/grey/red and Manrope/Inter; live scores are larger tabular figures, the score header stays visible with the latest delivery (also added to the PDF), the first load uses a skeleton, completed states use grey, match tabs/actions have 44px targets, and ball markers are neutral. The Assistant button hides only while it overlaps a visible table. Club Maintenance shows the stable Club ID; club tiles have distinct initials/colors and city / country / home ground when set. Rankings show player initials, five-season batting/bowling sparklines and last-five W/L club form; batting/bowling qualification requires three matches, and signed-in players keep their own row below qualification.
 
 - 2026-11-29: **Share button on every public page** (Dhruvika: "This share feature is nice but again it's not added in other scorecards"). Uploaded scorecards, player pages, Rankings, Records search, Scorecards list, Clubs, Fixtures and Leagues get the match page's 🔗 Share (shared `share.js`, `.cc-share`); the link keeps the page's filters. Player name on his public page no longer tiny. README "Share button on every public page"; QA F61.
 - 2026-11-26: **✏️ Edit on every player of the Admin Center club roster** (Dhruvika: "Include edit profile under admin center ..."). Superadmin: any club's roster; club admins: People & roles of their club. Same checks and API as below. QA F53.

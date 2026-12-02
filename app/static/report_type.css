@@ -13,7 +13,7 @@
   --rt-strong: clamp(0.88rem, 0.8rem + 0.35vw, 1rem);       /* numbers / values */
   --rt-label: clamp(0.66rem, 0.63rem + 0.15vw, 0.74rem);    /* 10.6px -> 11.8px column labels */
   --rt-caption: clamp(0.76rem, 0.72rem + 0.2vw, 0.86rem);
-  --rt-title: clamp(1.1rem, 0.98rem + 0.6vw, 1.45rem);      /* section titles (Top batsmen) */
+  --rt-title: 1rem;                                          /* compact 16px section titles */
   --rt-kicker: clamp(0.68rem, 0.65rem + 0.15vw, 0.76rem);
   --rt-pad-y: clamp(0.5rem, 0.42rem + 0.35vw, 0.78rem);
   --rt-pad-x: clamp(0.45rem, 0.3rem + 0.6vw, 1rem);
@@ -152,14 +152,29 @@
   white-space: nowrap;
 }
 
-/* Page titles of the report pages ("League leaders", "Fixtures", "Scorecards" ...) were forced down to 11-16 px by
-   the shared heading rule; now a clear title that grows with the screen. The home greeting keeps its own size. */
+/* Page titles use a consistent, compact 18px size. */
 html body :is(.page-shell, .live-shell, .fixtures-shell, .home-shell, .scorecards-shell) h1:is(.fixtures-title, .template-title, .sports-title),
 html body :is(.page-shell, .live-shell, .fixtures-shell, .scorecards-shell) .panel-head h1:not(.clubs-greeting) {
-  font-size: clamp(1.35rem, 1.1rem + 1.1vw, 1.95rem) !important;
+  font-size: 18px !important;
   line-height: 1.15 !important;
   letter-spacing: -0.01em !important;
   font-weight: 700 !important;
+}
+
+html body h1 {
+  font-size: 18px !important;
+}
+
+html body :is(.page-shell, .fixtures-shell, .live-shell, .home-shell, .scorecards-shell, .signin-page-grid, .register-layout) h2:not(.sports-title),
+html body .page-shell .panel-head h2,
+html body.home-v2 .home-section h2,
+html body.home-v2 .home-join h2 {
+  font-size: 16px !important;
+}
+
+html body :is(.page-shell, .fixtures-shell, .live-shell, .home-shell, .scorecards-shell, .signin-page-grid, .register-layout) h3:not(.sports-title),
+html body .page-shell .panel-head h3 {
+  font-size: 15px !important;
 }
 
 /* match history tables: one line per match (the table scrolls sideways in its box instead of 3-line rows) */

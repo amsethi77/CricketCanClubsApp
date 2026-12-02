@@ -1,17 +1,17 @@
 /* Shared sports visual system. Defaults are mobile-first; wider layouts enhance them below. */
 :root {
-  --sports-canvas: #f8f9fa;
-  --sports-ink: #1a1a1a;
-  --sports-muted: #6c757d;
-  --sports-crimson: #d32f2f;
-  --sports-crimson-deep: #9a1b1b;
-  --sports-line: #eaeaea;
-  --sports-shadow: 0 12px 32px rgba(26, 26, 26, 0.055);
-  --font-sports-display: "Roboto", Impact, sans-serif;
-  --font-sports-ui: "Roboto", "Segoe UI", system-ui, sans-serif;
-  --font-sports-data: "Roboto", "SFMono-Regular", Consolas, monospace;
+  --sports-canvas: #f4f6f8;
+  --sports-ink: #101b2d;
+  --sports-muted: #697586;
+  --sports-crimson: #d62839;
+  --sports-crimson-deep: #a7192a;
+  --sports-line: #e1e5eb;
+  --sports-shadow: 0 12px 32px rgba(16, 27, 45, 0.07);
+  --font-sports-display: "Manrope", "Arial Narrow", sans-serif;
+  --font-sports-ui: "Inter", system-ui, sans-serif;
+  --font-sports-data: "Inter", "SFMono-Regular", Consolas, monospace;
   --font-ui: var(--font-sports-ui);
-  --font-display: var(--font-sports-ui);
+  --font-display: var(--font-sports-display);
 }
 
 html {
@@ -46,7 +46,7 @@ body :is(.panel, .stack-card, .detail-card, .summary-card, .mini-stat, .stat-car
 body :is(.page-shell, .live-shell, .fixtures-shell, .home-shell, .scorecards-shell, .signin-page-grid, .register-layout)
   :is(h1, .template-title, .fixtures-title, .signin-title, .clubs-greeting) {
   color: var(--sports-ink);
-  font-family: var(--font-sports-ui) !important;
+  font-family: var(--font-sports-display) !important;
   font-size: clamp(0.75rem, 1.35vw, 1.025rem) !important;
   font-weight: 700 !important;
   letter-spacing: -0.03em !important;

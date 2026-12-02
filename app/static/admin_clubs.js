@@ -90,6 +90,7 @@
             <strong>${esc(club.name)}</strong>${club.disabled ? ' <span class="acm-chip is-off">disabled</span>' : ""}
             <small>${esc(place(club) || "No city yet")}${club.short_name && club.short_name !== club.name ? " · short name " + esc(club.short_name) : ""}</small>
             ${aliases ? `<div class="acm-chips">${aliases}</div>` : ""}
+            <small class="acm-club-id">Club ID: <code>${esc(club.id)}</code></small>
           </div>
         </div>
         <div class="acm-club-stats">

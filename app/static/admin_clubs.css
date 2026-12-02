@@ -6,10 +6,10 @@
   --acx-muted: #5c6f8a;
   --acx-line: #e3e9f2;
   --acx-soft: #f4f7fb;
-  --acx-blue: #1f6fe5;
-  --acx-blue-soft: #e6f0ff;
-  --acx-red: #c62839;
-  --acx-green: #18824c;
+  --acx-blue: #101b2d;
+  --acx-blue-soft: #f4f6f8;
+  --acx-red: #d62839;
+  --acx-green: #697586;
 }
 
 .acm {
@@ -136,6 +136,12 @@
   color: var(--acx-muted, #5c6f8a);
 }
 
+.acm-club-id code {
+  color: var(--acx-ink, #101b2d);
+  font: 600 0.75rem/1.4 var(--font-sports-data, "Inter", monospace);
+  font-variant-numeric: tabular-nums;
+}
+
 .acm-avatar {
   flex: 0 0 40px;
   height: 40px;
@@ -145,7 +151,7 @@
   font-weight: 800;
   font-size: 0.85rem;
   color: #fff;
-  background: linear-gradient(135deg, #2f7cf0, #163a7a);
+  background: #101b2d;
 }
 
 .acm-chips {

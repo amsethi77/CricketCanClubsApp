@@ -34,6 +34,8 @@ https://cricketcanclubs-web.azurewebsites.net/docs), and **/openapi.json** for c
    current club.
 4. Bodies are JSON (`Content-Type: application/json`); photo uploads are `multipart/form-data` (field `file`).
 5. Errors: HTTP 4xx with `{"detail": "a message you can show to the person"}`.
+6. Rankings qualification: `GET /api/rankings` returns `minimum_matches` (currently `3`) with the batting and bowling leaders. Only players who meet the threshold are ranked; a signed-in player's own row is returned separately if they have not qualified yet. Each leader row also includes `trend`, the player's runs or wickets for up to the last five seasons, for sparklines.
+7. Club form: each `club_leaders` row from `GET /api/public/signin-stats` includes the last five decided match results, newest first, as `recent_form` values (`W` / `L`).
 
 Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club admin of that club or the superadmin.
 

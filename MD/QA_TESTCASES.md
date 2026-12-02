@@ -120,6 +120,11 @@ The automated suite covers the main product surfaces end-to-end on isolated loca
 | F60 | Rename a player | Club admin; a player who is on uploaded scorecards and live-scored matches | Admin Center -> People & roles -> ✏️ Edit -> change "Name on scorecards" (e.g. Nihal -> Raman) -> Save; open his scorecards, a live match, Rankings, his player page | Every scorecard shows Raman (also in How out, captain, man of the match); his runs / wickets / matches are unchanged and under Raman; his player page lists the same matches; the original photo is unchanged. A player called Nihal in the other team is not renamed. |
 | F61 | Share on every public page | Signed out, phone and laptop | Open an uploaded scorecard, a player page, Rankings, Records (search a name), Scorecards, Clubs, Fixtures, Leagues; tap 🔗 Share on each | Each page shows one Share button top-right of its title (same look as a match page); it opens the share sheet or shows "✅ Link copied"; the link opens the same page with the same search / filters. Not shown in the scorecard editor preview. |
 
+| F62 | Rankings qualification, avatars, trends and form | Five seasons of player stats, players below/above three matches, clubs with recent decided results | Open `/rankings`; inspect `GET /api/rankings` and `GET /api/public/signin-stats` | Only players with at least 3 matches appear in batting / bowling lists; response says `minimum_matches: 3` and each leader has up to five trend points; signed-in unqualified player sees how many games remain; player rows have initials badges; club standings show latest five decided W/L results. Check 390px and laptop. |
+| F63 | Live score first load and sticky score | Live match with at least one delivery; throttle the first request | Open `/live/{id}` on phone and laptop, wait for data, then scroll through the scorecard | A score-shaped skeleton appears while the first request is pending; after load the score/status header stays visible with the latest delivery line; no blank loading gap; tables scroll inside their own wrapper; actions/tabs have at least 44px targets. |
+| F64 | Club identity and home ground | Two registered clubs, one with a home ground; superadmin | Open Clubs and Admin Center -> Club Maintenance | Club tile shows city/country and configured home ground; Admin Center shows stable Club ID, aliases and merge controls; initials badge uses navy. Search finds a club by home ground. |
+| F66 | Full active-season availability fixtures | Player linked to a club with past, upcoming and prior-season fixtures | Open `/player-availability` in the active 2026 season, then change the club season to 2027 | Every 2026 fixture appears; past/completed fixtures are read-only, and only played matches say participation was recorded; no 2025 fixture appears. After advancing to 2027, 2026 fixtures disappear and all 2027 fixtures appear. Availability updates for a non-active-season fixture are rejected. |
+
 ## Non-Functional Testcases
 
 | ID | Area | Preconditions | Steps | Expected |
@@ -163,3 +168,6 @@ The match center also covers text and voice scoring:
 
 The test suite still uses isolated copies of the SQLite database and cache files
 so it does not mutate the real local runtime data.
+## Typography refinement
+
+- F65: Confirm body copy uses regular weight, page title headers are 18px, all section h2 titles are 16px, h3 subheadings are 15px, and key labels/scores use medium weight without heavy bold rendering. Check Home, Clubs, Rankings and live score at 390px and laptop width; confirm score digits remain clear and stable.

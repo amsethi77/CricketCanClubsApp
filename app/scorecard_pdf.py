@@ -56,6 +56,26 @@ def _is_legal(ball: dict[str, Any]) -> bool:
     return str(ball.get("extras_type") or "none") not in {"wide", "no_ball", "retired_out"}
 
 
+def ball_label(ball: dict[str, Any]) -> str:
+    """public_match.js ballLabel(): short label for the most recent delivery."""
+    kind = str(ball.get("extras_type") or "none")
+    if str(ball.get("wicket_type") or "").lower() == "retired_out":
+        return "RO"
+    if ball.get("wicket"):
+        return "W"
+    runs = _num(ball.get("runs_bat"))
+    extras = _num(ball.get("extras_runs"))
+    if kind == "wide":
+        return f"{extras}wd" if extras > 1 else "wd"
+    if kind == "no_ball":
+        return f"nb+{runs}" if runs else "nb"
+    if kind == "bye":
+        return f"{extras}b"
+    if kind == "leg_bye":
+        return f"{extras}lb"
+    return str(runs)
+
+
 def overs_text(legal: int) -> str:
     return f"{legal // 6}.{legal % 6}"
 
@@ -294,6 +314,17 @@ def status_line(match: dict[str, Any], state: dict[str, Any] | None = None) -> s
     return "Waiting for the next innings"
 
 
+def latest_event_line(state: dict[str, Any]) -> str:
+    """public_match.js renderHeader(): short latest-delivery summary below the match state."""
+    facts = state.get("facts") or {}
+    ball = facts.get("last")
+    if not ball:
+        return "No delivery yet" if not state.get("done") else ""
+    if ball.get("wicket"):
+        return f"{ball.get('wicket_player') or 'Batter'} out"
+    return f"{ball.get('striker') or 'Ball'} Â· {ball_label(ball)}"
+
+
 def match_info_line(match: dict[str, Any]) -> str:
     """public_match.js renderHeader() info line."""
     venue = str(match.get("venue") or "")
@@ -437,6 +468,9 @@ def build_scorecard_pdf(match: dict[str, Any]) -> bytes:
     done = state["done"]
     # the same status line as the match page (result / "X need N runs in M balls" / "Match starts ...")
     story.append(Paragraph(_pdf_text(status_line(match, state)), styles["result"]))
+    latest_event = latest_event_line(state)
+    if latest_event:
+        story.append(Paragraph(_pdf_text(f"JUST HAPPENED Â· {latest_event}"), styles["meta"]))
     # same info line, Match ID and innings IDs as the match page header (public_match.js renderHeader / matchIds)
     story.append(Paragraph(_pdf_text(match_info_line(match)), styles["meta"]))
     code = match_code(match)

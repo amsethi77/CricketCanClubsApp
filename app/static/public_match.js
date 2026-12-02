@@ -313,6 +313,12 @@
       })
       .join("");
     const status = statusLine(match, state);
+    const lastBall = state.facts?.last;
+    const latest = lastBall
+      ? `<p class="pm-latest"><span>JUST HAPPENED</span><strong>${lastBall.wicket ? `${esc(lastBall.wicket_player || "Batter")} out` : `${esc(lastBall.striker || "Ball")} · ${esc(ballLabel(lastBall))}`}</strong></p>`
+      : !done
+      ? '<p class="pm-latest"><span>MATCH UPDATE</span><strong>No delivery yet</strong></p>'
+      : "";
     const showViewerCount = !done && (isLive || inBreak || Number(match.live_viewers || 0) > 0);
     const viewerCount = Math.max(0, Number(match.live_viewers || 0));
     const viewerBadge = showViewerCount
@@ -345,6 +351,7 @@
       <div class="pm-head-top">${pill}${viewerBadge}<span class="pm-updated" id="pmUpdated"></span><button type="button" class="pm-share" data-pm-share>🔗 Share</button></div>
       <div class="pm-teams">${rows}</div>
       <p class="pm-status ${status.cls}">${esc(status.text)}${status.cls === "live" || status.cls === "break" ? "." : ""}</p>
+      ${latest}
       ${rates}
       <p class="pm-info">${info}</p>
       ${matchIds(match, state)}
@@ -819,6 +826,15 @@
     if (!matchId) {
       root.innerHTML = '<p class="pm-empty">Match not found.</p>';
       return;
+    }
+    if (!lastData && !root.querySelector(".pm-skeleton")) {
+      root.innerHTML = `<section class="pm-skeleton" aria-label="Loading live score" aria-busy="true">
+        <div class="pm-skeleton-line short"></div>
+        <div class="pm-skeleton-team"><i></i><span></span><b></b></div>
+        <div class="pm-skeleton-team"><i></i><span></span><b></b></div>
+        <div class="pm-skeleton-line medium"></div>
+        <div class="pm-skeleton-line"></div>
+      </section>`;
     }
     try {
       const response = await fetch(`/api/public/match/${encodeURIComponent(matchId)}`, { headers: { Accept: "application/json" }, cache: "no-store" });

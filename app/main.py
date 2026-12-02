@@ -177,6 +177,7 @@ try:
         build_batting_rankings,
         build_bowling_rankings,
         build_combined_player_stats,
+        club_recent_form,
         _build_materialized_member_stats,
         canonical_phone,
         canonical_archive_uploads,
@@ -253,6 +254,7 @@ except ModuleNotFoundError:
         build_batting_rankings,
         build_bowling_rankings,
         build_combined_player_stats,
+        club_recent_form,
         _build_materialized_member_stats,
         canonical_phone,
         canonical_archive_uploads,
@@ -1007,6 +1009,7 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
         or query in str(club.get("short_name", "")).lower()
         or query in str(club.get("city", "")).lower()
         or query in str(club.get("country", "")).lower()
+        or query in str(club.get("home_ground", "")).lower()
         or query in str(club.get("season", "")).lower()
     ]
     summary = (
@@ -1014,12 +1017,20 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
         if query
         else f"{len(filtered)} linked club{'s' if len(filtered) != 1 else ''} available."
     )
+    def _club_tile_mark(club: dict[str, Any]) -> str:
+        club_name = str(club.get("name") or "Club").strip()
+        initials = "".join(part[:1].upper() for part in club_name.split() if part)[:2] or "CL"
+        identity = str(club.get("id") or club_name).casefold().encode("utf-8")
+        hue = int(hashlib.sha256(identity).hexdigest()[:4], 16) % 360
+        return f'<span class="club-tile-mark" style="--club-hue:{hue}" aria-hidden="true">{html.escape(initials)}</span>'
+
     cards = "".join(
         f"""
         <article class="club-tile {'is-current' if club.get('id') == focus_club_id else ''}">
           {'<span class="club-tile-badge">Current club</span>' if club.get('id') == focus_club_id else ''}
-          <strong>{html.escape(str(club.get('name', '') or ''))}</strong>
+          <div class="club-tile-head">{_club_tile_mark(club)}<strong>{html.escape(str(club.get('name', '') or ''))}</strong></div>
           <p>{html.escape(str(club.get('season', '') or 'Season TBD'))}</p>
+          {f'<small class="club-tile-ground">Home ground · {html.escape(str(club.get("home_ground") or ""))}</small>' if club.get("home_ground") else ""}
           <small>{html.escape(" · ".join(part for part in [str(club.get('short_name', '') or ''), str(club.get('city', '') or ''), str(club.get('country', '') or '')] if part))}</small>
           <div class="inline-actions">
             <form method="post" action="/clubs/select">
@@ -1057,11 +1068,11 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
         <script src="/assets/zoom_lock.js?v=20261123a"></script>
         <title>Select Club · CricketClubApp</title>
-        <link rel="stylesheet" href="/assets/styles.css?v=20261111tablealign" />
-        <link rel="stylesheet" href="/assets/app_polish.css?v=20261006a" />
-        <link rel="stylesheet" href="/assets/sports-system.css?v=20260926a" />
-        <link rel="stylesheet" href="/assets/public_match.css?v=20261123a" />
-        <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+        <link rel="stylesheet" href="/assets/styles.css?v=20261201type3" />
+        <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
+        <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
+        <link rel="stylesheet" href="/assets/public_match.css?v=20261201brand" />
+        <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
       </head>
       <body>
         <div class="page-shell">
@@ -1172,7 +1183,7 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
             </div>
           </main>
         </div>
-        <script src="/assets/multipage.js?v=20261123a"></script>
+        <script src="/assets/multipage.js?v=20261201tableguard"></script>
         <script src="/assets/clubs.js?v=20261123a"></script>
       </body>
     </html>
@@ -4793,6 +4804,7 @@ _SIGNIN_STATS_CACHE: tuple[str, dict[str, Any]] | None = None
 # last year's table stays up instead of an empty one). README "Rankings".
 # ---------------------------------------------------------------------------------------------------------------
 _RANKINGS_CACHE: dict[str, Any] = {"key": None, "payload": None}
+_RANKINGS_MINIMUM_MATCHES = 3
 
 
 def _season_rankings(store: dict[str, Any]) -> dict[str, Any]:
@@ -4804,34 +4816,45 @@ def _season_rankings(store: dict[str, Any]) -> dict[str, Any]:
     years = sorted({int(str(row.get("season_year"))) for row in rows if str(row.get("season_year") or "").isdigit() and int(str(row.get("season_year"))) <= this_year})
     season = years[-1] if years else this_year
     season_rows = [row for row in rows if str(row.get("season_year") or "") == str(season)]
+    qualified_rows = [row for row in season_rows if int(row.get("matches") or 0) >= _RANKINGS_MINIMUM_MATCHES]
+    trend_seasons = years[-5:]
+    member_trends: dict[str, dict[int, dict[str, int]]] = defaultdict(dict)
+    for row in rows:
+        member_key = str(row.get("member_id") or "")
+        row_year = int(str(row.get("season_year") or 0))
+        if member_key and row_year in trend_seasons:
+            member_trends[member_key][row_year] = {"runs": int(row.get("runs") or 0), "wickets": int(row.get("wickets") or 0)}
 
     def name(row: dict[str, Any]) -> str:
         return str(row.get("player_name") or row.get("full_name") or "Player")
 
     batting = sorted(
-        (row for row in season_rows if int(row.get("runs") or 0) > 0),
+        (row for row in qualified_rows if int(row.get("runs") or 0) > 0),
         key=lambda row: (-int(row.get("runs") or 0), -float(row.get("batting_average") or 0), int(row.get("matches") or 0), name(row).casefold()),
     )
     bowling = sorted(
-        (row for row in season_rows if int(row.get("wickets") or 0) > 0),
+        (row for row in qualified_rows if int(row.get("wickets") or 0) > 0),
         key=lambda row: (-int(row.get("wickets") or 0), int(row.get("matches") or 0), name(row).casefold()),
     )
 
     def bat(row: dict[str, Any], rank: int) -> dict[str, Any]:
         return {"rank": rank, "member_id": row.get("member_id"), "player_name": name(row), "runs": int(row.get("runs") or 0),
                 "batting_average": float(row.get("batting_average") or 0), "strike_rate": float(row.get("strike_rate") or 0),
+                "trend": [member_trends.get(str(row.get("member_id") or ""), {}).get(year, {}).get("runs", 0) for year in trend_seasons],
                 "highest_score": row.get("highest_score"), "matches": int(row.get("matches") or 0)}
 
     def bowl(row: dict[str, Any], rank: int) -> dict[str, Any]:
         matches = int(row.get("matches") or 0)
         return {"rank": rank, "member_id": row.get("member_id"), "player_name": name(row), "wickets": int(row.get("wickets") or 0),
-                "wickets_per_match": round(int(row.get("wickets") or 0) / matches, 2) if matches else 0.0, "matches": matches}
+                "wickets_per_match": round(int(row.get("wickets") or 0) / matches, 2) if matches else 0.0,
+                "trend": [member_trends.get(str(row.get("member_id") or ""), {}).get(year, {}).get("wickets", 0) for year in trend_seasons], "matches": matches}
 
     payload = {
         "season": str(season),
         "batting": [bat(row, index + 1) for index, row in enumerate(batting)],
         "bowling": [bowl(row, index + 1) for index, row in enumerate(bowling)],
         "season_rows": {str(row.get("member_id")): row for row in season_rows},
+        "minimum_matches": _RANKINGS_MINIMUM_MATCHES,
     }
     if key:
         _RANKINGS_CACHE.update({"key": key, "payload": payload})
@@ -4858,16 +4881,17 @@ def rankings(request: Request, x_auth_token: str | None = Header(default=None)) 
         if member_id:
             mine = next((row for row in rows if row["member_id"] == member_id), None)
             if mine is not None and mine["rank"] > 10:
-                me = dict(mine, is_me=True)
+                me = dict(mine, is_me=True, qualified=True)
             elif mine is None:
                 own = full["season_rows"].get(member_id) or {}
                 me = {"rank": None, "is_me": True, "member_id": member_id, "player_name": str(own.get("player_name") or "You"),
                       "matches": int(own.get("matches") or 0), "runs": int(own.get("runs") or 0), "wickets": int(own.get("wickets") or 0),
-                      "batting_average": float(own.get("batting_average") or 0), "wickets_per_match": 0.0}
+                      "batting_average": float(own.get("batting_average") or 0), "wickets_per_match": 0.0,
+                      "qualified": int(own.get("matches") or 0) >= full["minimum_matches"], "minimum_matches": full["minimum_matches"]}
         return {"top": [{k: v for k, v in row.items() if k != "member_id" or row.get("is_me")} for row in shown],
                 "me": me, "ranked_players": len(rows)}
 
-    return {"season": full["season"], "signed_in": bool(member_id) or bool(token), "linked_player": bool(member_id),
+    return {"season": full["season"], "minimum_matches": full["minimum_matches"], "signed_in": bool(member_id) or bool(token), "linked_player": bool(member_id),
             "batting": top("batting"), "bowling": top("bowling")}
 
 
@@ -4991,6 +5015,7 @@ def _build_public_signin_stats(store: dict[str, Any]) -> dict[str, Any]:
                 "matches_lost": int(summary.get("matches_lost") or 0),
                 "matches_decided": matches_decided,
                 "matches_nr": max(0, matches_played - matches_won - int(summary.get("matches_lost") or 0)),
+                "recent_form": club_recent_form(fixtures, archives, club, limit=5),
                 # Nov 10 2026 (Amit: "Imran XI played 4, won 1, lost 0 but win rate 100%"): wins out of matches played
                 "win_rate": (matches_won / matches_played) if matches_played else 0.0,
             }
@@ -8193,13 +8218,13 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
         <script src="/assets/zoom_lock.js?v=20261123a"></script>
         <title>Admin center · CricketClubApp</title>
-        <link rel="stylesheet" href="/assets/styles.css?v=20261111tablealign" />
-        <link rel="stylesheet" href="/assets/app_polish.css?v=20261006a" />
-        <link rel="stylesheet" href="/assets/sports-system.css?v=20260926a" />
+        <link rel="stylesheet" href="/assets/styles.css?v=20261201type3" />
+        <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
+        <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/scorecards.css?v=20261117s" />
-        <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261126b" />
+        <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/admin_center.css?v=20261120a" />
-        <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+        <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
       </head>
       <body class="acx-page">
         <div class="page-shell">
@@ -8397,13 +8422,13 @@ def _admin_center_html(request: Request) -> HTMLResponse:
             </div>
           </section>
         </div>
-        <script src="/assets/multipage.js?v=20261123a"></script>
+        <script src="/assets/multipage.js?v=20261201tableguard"></script>
         <script src="/assets/scorecard_view.js?v=20261120a"></script>
         <script src="/assets/scorecard.js?v=20261123a"></script>
         <script src="/assets/admin_center.js?v=20261126a"></script>
         <script src="/assets/admin_whatsapp.js?v=20261117b"></script>
         <script src="/assets/admin_reread.js?v=20261024a"></script>
-        <script src="/assets/admin_clubs.js?v=20261126a"></script>
+        <script src="/assets/admin_clubs.js?v=20261201clubid"></script>
         <script src="/assets/admin_photos.js?v=20261119b"></script>
       </body>
     </html>
@@ -8426,12 +8451,12 @@ def _club_admin_center_html() -> HTMLResponse:
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
     <script src="/assets/zoom_lock.js?v=20261123a"></script>
     <title>Admin center · CricketClubApp</title>
-    <link rel="stylesheet" href="/assets/styles.css?v=20261111tablealign" />
-    <link rel="stylesheet" href="/assets/app_polish.css?v=20261006a" />
-    <link rel="stylesheet" href="/assets/sports-system.css?v=20260926a" />
-    <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261126b" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261201type3" />
+    <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
+    <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
+    <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261201brand" />
     <link rel="stylesheet" href="/assets/admin_center.css?v=20261120a" />
-    <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+    <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
   <body class="acx-page">
     <div class="page-shell">
@@ -8449,8 +8474,8 @@ def _club_admin_center_html() -> HTMLResponse:
         </div>
       </section>
     </div>
-    <script src="/assets/multipage.js?v=20261123a"></script>
-    <script src="/assets/admin_clubs.js?v=20261126a"></script>
+    <script src="/assets/multipage.js?v=20261201tableguard"></script>
+    <script src="/assets/admin_clubs.js?v=20261201clubid"></script>
   </body>
 </html>"""
     return HTMLResponse(body, headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"})
@@ -8494,7 +8519,7 @@ def signin_quick_page() -> HTMLResponse:
             <meta charset="UTF-8" />
             <meta http-equiv="refresh" content="0; url=/signin" />
             <title>Sign In</title>
-            <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+            <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
           </head>
           <body>
             <script>window.location.href = "/signin";</script>
@@ -8520,7 +8545,7 @@ def _signin_redirect_page(token: str, club_id: str) -> HTMLResponse:
             <meta charset="UTF-8" />
             <meta http-equiv="refresh" content="0; url=/clubs" />
             <title>Signing In</title>
-            <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+            <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
           </head>
           <body>
             <script>
@@ -8545,7 +8570,7 @@ def _signin_error_page(message: str) -> HTMLResponse:
           <head>
             <meta charset="UTF-8" />
             <title>Sign In Failed</title>
-            <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+            <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
           </head>
           <body>
             <script>
@@ -8614,7 +8639,7 @@ def clubs_select(request: Request, club_id: str = Form(...), search: str = Form(
                 <meta charset="UTF-8" />
                 <meta http-equiv="refresh" content="0; url=/signin" />
                 <title>Sign In Required</title>
-                <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+                <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
               </head>
               <body><p>Sign in first.</p></body>
             </html>
@@ -8660,7 +8685,7 @@ def signout_page(request: Request) -> HTMLResponse:
             <meta charset="UTF-8" />
             <meta http-equiv="refresh" content="0; url=/signin" />
             <title>Signing Out</title>
-            <link rel="stylesheet" href="/assets/report_type.css?v=20261127a" />
+            <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
           </head>
           <body>
             <script>
@@ -10717,6 +10742,10 @@ def player_availability_data(x_auth_token: str | None = Header(default=None)) ->
     # scorecard - the uploaded card linked to the fixture, else the live-scored card
     public_ids = {str(card.get("id") or "") for card in _public_scorecards(store)}
     for fixture in relevant:
+        # My availability is a season view: include every match for the club's
+        # active season and drop all older seasons when the club advances.
+        if active_year and fixture_season_year(fixture) != active_year:
+            continue
         url = links.get(str(fixture.get("id") or ""), "")
         fixture_card = f"f-{fixture.get('id')}"
         scorecard_url = url or (f"/scorecards/{fixture_card}" if fixture_card in public_ids else "")
@@ -10736,14 +10765,15 @@ def player_availability_data(x_auth_token: str | None = Header(default=None)) ->
                 statuses[member["name"]] = "Available"
                 changed = True
             fixture_view = _club_dashboard_fixture_view(fixture, club)
-            fixtures.append({**fixture_view, "availability_read_only": True, "scorecard_url": scorecard_url})
+            fixtures.append({**fixture_view, "availability_read_only": True, "availability_participated": True, "scorecard_url": scorecard_url})
             continue
-        if (
-            (not active_year or fixture_season_year(fixture) == active_year)
-            and str(fixture.get("status") or "").lower() != "completed"
-            and not is_past
-        ):
-            fixtures.append({**_club_dashboard_fixture_view(fixture, club), "availability_read_only": False, "scorecard_url": scorecard_url})
+        read_only = is_past or str(fixture.get("status") or "").lower() == "completed"
+        fixtures.append({
+            **_club_dashboard_fixture_view(fixture, club),
+            "availability_read_only": read_only,
+            "availability_participated": False,
+            "scorecard_url": scorecard_url,
+        })
     if changed:
         save_store(store)
     fixtures.sort(key=lambda fixture: (str(fixture.get("date") or ""), str(fixture.get("opponent") or "")))
@@ -10771,6 +10801,9 @@ def save_player_availability(request: PlayerAvailabilitySelfRequest, x_auth_toke
         raise HTTPException(status_code=404, detail=str(exc))
     _require_not_past(match, "availability")
     club = _selected_club(store, request.club_id or current_club_id)
+    active_year = club_season_year(club)
+    if active_year and fixture_season_year(match) != active_year:
+        raise HTTPException(status_code=400, detail="Availability can only be updated for your club's active season.")
     if str(match.get("club_id") or "").strip() and str(match.get("club_id") or "").strip() != str(club.get("id") or "").strip():
         raise HTTPException(status_code=403, detail="This match is not in your selected club.")
     _require_feature(user_row, current_club_id, "availability", club_id=str(club.get("id") or ""))

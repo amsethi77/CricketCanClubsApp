@@ -325,7 +325,7 @@
     if (!document.querySelector('link[href*="public_match.css"]')) {
       const link = document.createElement("link");
       link.rel = "stylesheet";
-      link.href = "/assets/public_match.css?v=20261123a";
+      link.href = "/assets/public_match.css?v=20261201brand";
       document.head.appendChild(link);
     }
     root.innerHTML = `

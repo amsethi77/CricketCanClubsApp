@@ -8573,6 +8573,32 @@ def club_match_record(fixtures: list[dict[str, Any]], archives: list[dict[str, A
     return {"matches_played": played, "matches_won": won, "matches_lost": lost, "matches_nr": no_result, "matches_decided": decided}
 
 
+def club_recent_form(fixtures: list[dict[str, Any]], archives: list[dict[str, Any]], club: dict[str, Any], limit: int = 5) -> list[str]:
+    """Recent decided W/L results for a club, newest first, using the same side and winner rules as club_match_record."""
+    outcomes: list[tuple[str, str, str]] = []
+    club_id = str(club.get("id") or "").strip()
+    for fixture in fixtures:
+        teams, outcome = _fixture_outcome(fixture)
+        is_home = bool(club_id) and str(fixture.get("club_id") or "").strip() == club_id
+        side = teams[0] if is_home else next((team for team in teams if team and _team_is_club(team, club)), "")
+        if not side or not outcome or outcome[0] != "win":
+            continue
+        form = "W" if _same_side_name(outcome[1], side) or (is_home and outcome[1] == teams[0]) else "L"
+        outcomes.append((str(fixture.get("date") or ""), str(fixture.get("id") or ""), form))
+    for upload in canonical_archive_uploads(archives):
+        status = str(upload.get("status") or "").strip().lower()
+        if status.startswith(("pending", "needs")) or status in {"rejected", "duplicate", "ready for review"}:
+            continue
+        teams, outcome = _archive_outcome(upload)
+        side = next((team for team in teams if team and _team_is_club(team, club)), "")
+        if not side or not outcome or outcome[0] != "win":
+            continue
+        form = "W" if _same_side_name(outcome[1], side) else "L"
+        outcomes.append((str(upload.get("date") or ""), str(upload.get("id") or ""), form))
+    outcomes.sort(key=lambda row: (row[0], row[1]), reverse=True)
+    return [row[2] for row in outcomes[:max(0, int(limit or 0))]]
+
+
 def _club_match_counts(
     fixtures: list[dict[str, Any]],
     archives: list[dict[str, Any]],

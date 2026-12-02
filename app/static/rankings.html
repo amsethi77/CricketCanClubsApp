@@ -5,24 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
     <script src="/assets/zoom_lock.js?v=20261123a"></script>
     <title>Rankings · CricketClubApp</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap"
-      rel="stylesheet"
-    />
     <link rel="stylesheet" href="/assets/tailwind.css?v=20261030f" />
-    <link rel="stylesheet" href="/assets/styles.css?v=20261111tablealign" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261201type3" />
     <link rel="stylesheet" href="/assets/live.css?v=20261030m" />
-    <link rel="stylesheet" href="/assets/sports-system.css?v=20261030m" />
+    <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
       <style>
       /* Nov 14 2026: the signed-in player's own row */
-      .rankings-me td { background: #fff4d6; font-weight: 700; }
+      .rankings-me td { background: #f4f6f8; font-weight: 700; }
       .rankings-you { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: #d32f2f; color: #fff; font-size: 0.72rem; font-weight: 700; vertical-align: middle; }
       .rankings-gap td { text-align: center; color: #8a94a6; padding: 2px; }
-      .rankings-note { margin: 8px 0 0; color: #5f7491; font-size: 0.86rem; }
+      .rankings-note { margin: 8px 0 0; color: #697586; font-size: 0.86rem; }
+      .rank-player { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+      .rank-avatar { display: inline-grid; place-items: center; flex: 0 0 30px; width: 30px; height: 30px; border-radius: 50%; background: #101b2d; color: #fff; font-size: 0.68rem; font-weight: 800; }
+      .club-form { display: inline-flex; gap: 3px; }
+      .club-form span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 0.68rem; font-weight: 800; }
+      .club-form-win { color: #fff; background: #d62839; }
+      .club-form-loss { color: #697586; background: #e9edf2; }
+      .rank-sparkline { display: inline-block; width: 52px; height: 20px; margin-left: 6px; vertical-align: middle; overflow: visible; }
+      .rank-sparkline polyline { fill: none; stroke: #d62839; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     </style>
-    <link rel="stylesheet" href="/assets/report_type.css?v=20261129a" />
+    <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
   <body class="public-rankings-page">
     <main class="fixtures-shell">
@@ -90,6 +92,6 @@
     <script src="/assets/public_header.js?v=20261127a"></script>
     <script src="/assets/share.js?v=20261129a"></script>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
-    <script src="/assets/rankings.js?v=20261127a"></script>
+    <script src="/assets/rankings.js?v=20261201qual"></script>
   </body>
 </html>
