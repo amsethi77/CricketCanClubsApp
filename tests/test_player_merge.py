@@ -76,6 +76,23 @@ class PlayerMergeTests(unittest.TestCase):
         bim = {"name": "Bim", "aliases": ["Bim B"]}
         self.assertTrue(_members_look_same(bim, {"name": "Bim B"}))
         self.assertFalse(_members_look_same(bim, {"name": "Carl Dunn"}))
+        self.assertTrue(_members_look_same(
+            {"name": "Aneesh", "full_name": "Aneesh Tickoo"},
+            {"name": "Aneesh Tickoo", "full_name": "Aneesh Tickoo"},
+        ))
+
+    def test_name_match_reviewer_access_uses_primary_and_team_club_links(self) -> None:
+        from app import main
+        store = {"clubs": [{"id": "c1", "name": "Heartlake Cricket Club"}]}
+        with (
+            patch.object(main, "_user_role_names", return_value=["club_admin"]),
+            patch.object(main, "_user_club_ids", return_value=["c1"]),
+        ):
+            self.assertTrue(main._reviewer_can_decide(store, object(), "c1", {"id": "m1", "primary_club_id": "c1"}))
+            self.assertFalse(main._reviewer_can_decide(store, object(), "c1", {"id": "m2", "primary_club_id": "c2"}))
+            self.assertTrue(main._reviewer_can_decide(
+                store, object(), "c1", {"id": "m3", "team_memberships": [{"club_id": "c1"}]}
+            ))
 
     def test_candidate_score_is_75_percent_or_more(self) -> None:
         from app.main import PLAYER_MERGE_SUGGEST_MIN_SCORE

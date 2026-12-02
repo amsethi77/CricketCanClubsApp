@@ -71,6 +71,19 @@ These rules are the source of truth for the current implementation. If older log
 
 This section captures the user requirements in the order they were given and refined during the build.
 
+### December 2026 Remove a person from a club
+- In Admin Center -> Club details & merge -> People & roles, provide a Remove from club action for account holders. Keep their account and match history; remove only their membership, club roles, club-specific availability and current-club selection. Preserve their membership in other clubs. Prevent removing the last club admin until another admin is assigned.
+
+### December 2026 Admin Center club merge layout
+- "Under Admin center, the merge clubs is not looking good and its jumbled on each other." Keep club details, statistics and actions from overlapping, and make the merge selectors readable at laptop and phone widths.
+
+### December 2026 local database recovery
+- "not able to login locally after replacing the Database on the local..please fix the DB" The initial scheduled-backup copy was older and the app's local DB was malformed. The full newer copy at `C:\Users\amset\Downloads\cricketclubapp.db` passes `PRAGMA integrity_check` and contains 16 app users, 460 members, 19 clubs and 18 fixtures. After the user replaced the old copy and the app restarted, active `app/data/cricketclubapp.db` also passed `PRAGMA integrity_check` with 16 users, 460 members and 19 clubs. The damaged pre-recovery file remains preserved as `app/data/cricketclubapp.db.corrupt-20261202T012109`. Check both DB integrity and `/api/health`; an HTTP 200 alone does not validate the DB.
+
+### December 2026 club deletion and login scope
+- Removing a player from one club removes only that club membership. If another club membership remains, preserve the player there and make that linked club primary; if none remains, clear stale primary-club fields so the player no longer blocks deleting the empty club.
+- Deleting a club must not send its users or live sessions to the first remaining club. Choose a surviving club only from that user's remaining memberships or club-role assignments; otherwise clear the selection and remove club-only captain/admin role from the base account role. Preserve the site's existing default club when it is not the club being deleted.
+
 ### December 2026 CricketCanClubs visual direction
 - Use a dark navy base, white/grey surfaces, and red as the single accent for live matches, primary actions, and winners; completed match states use grey.
 - Use Manrope for headings, Inter for body text, and tabular numerals for scores so numbers stay aligned.
@@ -83,9 +96,15 @@ This section captures the user requirements in the order they were given and ref
 - Present rankings and player records with a clear top 10, minimum-match qualification, recent form, role badges and player spotlights instead of dense number lists.
 - Public batting and bowling rankings require at least three matches in that season; signed-in players below the threshold still see their own row and the number of matches needed.
 
+### December 2026 name matches and captain stats
+- Admin Center Name Matches must include records whose names match through the main name, full name, or aliases, including "Aneesh" and "Aneesh Tickoo" when they are linked to the same club.
+- Club admins can review a name-match group when each record is linked to one of their clubs through its primary club, club membership, or team membership.
+- The Captains: wins and losses table waits for the selected season before loading, keeps captain links readable, and explains that rows are filtered to the selected year; historical captains remain available by selecting their season.
+
 ### November 2026 scorecards and player availability
 - Fix Player Availability so players who played are marked Available and a matching uploaded scorecard updates the scheduled fixture, whether the fixture was created by a captain or a club admin.
 - Player Availability shows every fixture from the selected club's active season, including past fixtures as read-only; fixtures from prior seasons disappear when the club advances to a new season.
+- The Matches list must include all fixtures for the selected club's active season (for example, all 2026 fixtures during the 2026 season), not only the small subset already returned by the old upcoming-fixture view. Advancing the active season to 2027 removes the 2026 fixtures from this list.
 
 ### November 2026 exclude databases from Git
 - Update Git ignore rules so database files and backups do not get pushed to GitHub.
@@ -151,6 +170,7 @@ This section captures the user requirements in the order they were given and ref
 
 ### November 2026 name matches page
 - "player duplication management is not visible..I couldn't find anything related to it in the application..provide me the page to show name matches" (answered with a read-only "Name matches" card in Admin Center, Archives section; no merges or writes.)
+- Name-match groups compare names, full names, and aliases. Club admins can see a group when each player is linked to one of their clubs through a primary club, club membership, or team membership; superadmins can see all groups.
 
 ### November 2026 duplicate player Phase 0
 - "Revise the Phase 0 implementation scope. IMPORTANT: Keep the existing sign-in functionality completely unchanged for now." Replace automatic same-name member merging with a claim request and approval workflow; do not delete or merge members based on name similarity; preserve Player IDs and historical references. Consolidate name normalization into one shared implementation used by `main.py` and `cricket_store.py`. Do not build the duplicate detection engine.
@@ -918,6 +938,7 @@ Nov 16 2026 (Amit), fixed Nov 20 2026 (Amit: "This stat is not accurate. There a
 - A played fixture and the uploaded scorecard linked to it count once (same link as My availability, `_past_fixture_scorecard_urls`); two different matches on the same day both count (Nov 20 fix: merging by date had hidden them - Dhruvika's data showed 3 of 5 matches).
 - Amit's data, Heartlake 2026: 12 matches - Steve\* 3 (1 L, 2 NA), Checkley\* 3 (3 NA), Amit S 1 (1 W), Not recorded 5 (2 W, 1 L, 2 NA). Before: only the 5 matches with a written result, 4 of them "Not recorded".
 - **Test:** Stats page -> season 2026 -> the captains table lists Steve and Checkley with \*, an NA column, and "12 matches: 3 won, 2 lost, 7 NA".
+- The table waits for the shared season selector to populate before its first request, so an all-season result cannot flash and then disappear when a year is selected. Captain links use a fixed dark text color. When a year is selected, the note explains that captains from other seasons require selecting that season.
 
 ## Scorecard photos: size and duplicates
 
@@ -1151,13 +1172,15 @@ When reviewing imported historical scorecards, use prompts or pasted review note
 
 - Admin Center uses a section menu for Club Maintenance, Overview, Unique Visitors, Scorecard Tools, Archives, Audit Log, and Fixtures. Club Maintenance opens by default and holds the club selector, disable/re-enable actions, permanent deletion, and roster cleanup.
 - Admin Center -> Clubs shows each club's stable database ID, aliases, and existing edit / merge tools. Merging keeps the destination ID, carries old names as aliases, and routes old club IDs through the merge map; it relinks club records as documented under "Club management and merging clubs".
+- In People & roles, Remove from club removes a signed-up person from only the selected club, retaining the account and match history and preserving other club memberships. The action removes club roles and availability for that club, updates the person's primary/session club only to a club they remain linked to, and refuses to remove the final club admin until another is assigned.
 - Superadmins can disable a club from its Admin Center detail card after typing its exact name. A disabled club remains stored with its match history, is hidden from public and regular-user club choices, and its members cannot select or use it. Superadmins can still select the club in Admin Center and re-enable it. Permanent deletion remains a separate destructive action.
 - The client-rendered Club Maintenance card must show the club's active/disabled status and the matching Disable club or Re-enable club form after each club load, alongside the permanent-delete form.
 
 - Superadmin-only Admin Center actions include club cleanup and player cleanup.
-- Delete a player from the selected club only after confirming they should be removed from that club roster.
+- Delete a player from the selected club only after confirming they should be removed from that club roster. Clear stale primary-club fields when the player has no other membership; preserve remaining club memberships and use a surviving linked club as primary.
 - Delete a club only from the superadmin Admin Center, and keep shared archives visible for any remaining clubs they belong to.
-- Keep club/player delete operations club-scoped and make sure auth references are cleared before the store is re-saved.
+- A club can be permanently deleted only after it has no players, fixtures or scorecards. Removing the final roster link must leave no stale club reference that falsely counts as a player.
+- Keep club/player delete operations club-scoped and make sure auth references are cleared before the store is re-saved. On club deletion, retarget each account/session only to another club it is actually linked to; otherwise clear it and remove its club-only base admin/captain role. Never use the first remaining club as an account fallback.
 
 ## Access Control Sanity
 
@@ -1788,6 +1811,11 @@ data (`/home/site/cricketcanclubs/cricketclubapp.db`), Key Vault (Gemini key) an
 
 ## Change log
 
+- 2026-12-02: **People & roles can remove a person from a club** (Dhruvika: "In Afghan Eagles, under merge clubs page I see there are 3 club admin and 1 captain added by default and there is no way to remove them. Please provide remove feature"). The new Remove from club action removes that club membership and roles while keeping the account, match history and any other club memberships. Club admins cannot remove the final club admin until another is assigned; club sessions and primary-club selection are retargeted only to a club the person remains linked to.
+- 2026-12-02: **Admin Center club details and merge layout no longer overlap** (Dhruvika: "Under Admin center, the merge clubs is not looking good and its jumbled on each other"). Club rows give the club identity its own full-width row, then wrap statistics and actions cleanly; long IDs and names can wrap. Merge source and target selectors stack vertically with a direction marker and fit the card width. The cards stack at narrower content widths, including phone layouts.
+- 2026-12-02: **Latest local database restored after a stale-backup copy** (Dhruvika: "this is not the latest db"). The scheduled backup was older than the database she had downloaded. The full copy in Downloads passes `PRAGMA integrity_check` with 16 users, 460 members and 19 clubs. After the user replaced the old local copy and the server restarted, the active database also passed `PRAGMA integrity_check` with those counts; `/api/health` and `/signin` respond locally.
+- 2026-12-02: **Club cleanup no longer strands players or assigns accounts to Afghan Eagles** (Dhruvika: "I should be able to delete the players from that club and delete it ... When I logged in with one club then it assigned it to Afghan Eagles"). The audit trail showed club deletion choosing the first club in the list as a global fallback, which moved the test admin's primary club and sessions to Afghan Eagles. Deletion now keeps the existing site default, picks per-user fallbacks only from remaining memberships or role links, clears sessions without an eligible club, and demotes a club-only base admin/captain role. Unlinking the final club membership clears stale primary fields and no longer writes a synthetic `Club` membership. Added isolated regression tests for unlink, cross-club retention, role scope, and session fallback.
+- 2026-12-02: **Typography, season fixtures, name matching and captain stats** (Dhruvika's requests: keep page and section titles compact; show every fixture for the active season; find Aneesh / Aneesh Tickoo in Admin Center Name Matches; and explain why Steve W appeared and then vanished). Page titles are 18px, section headings 16px and smaller headings 15px. Player Availability includes all fixtures for the active club season and hides prior-season fixtures after the season advances. Name-match review recognizes primary-club, club-membership and team-membership links. Captain stats wait for the selected season, ignore stale responses, explain the year filter and keep names readable; select 2021 to see Steve W's current local record. The typography stylesheet cache version is refreshed across web pages. Check affected pages at 390px and laptop width.
 - 2026-12-01: **Page title headers reduced to 18px** (Dhruvika: "I don't like the headers, title font size it still too big"). Shared page title headings use a fixed 18px size at phone and laptop widths; section headings keep their separate hierarchy. Check Home, Clubs, Rankings and live score at 390px and laptop width.
 - 2026-12-01: **Section title sizes made consistent** (Dhruvika: "and similar ones"). All section h2 titles use 16px and h3 subheadings use 15px across the shared page shells; page titles remain 18px.
 - 2026-12-01: **Player Availability shows the full active season** (Dhruvika: "should show all the fixtures in the matches should match for that season like 2026 and when season finishes to 2027 then they should dissappear"). `/player-availability` now includes every selected-club fixture in its active season, keeps past matches read-only, hides fixtures from older seasons, and rejects availability updates outside the active season.

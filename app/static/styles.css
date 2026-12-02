@@ -7221,6 +7221,8 @@ body[data-can-manage="0"] #performance .three-column-grid { grid-template-column
 }
 .stats-captains .cap-lost { background: #ef4444; }
 .stats-captains .cap-na { color: #64748b; }
+.stats-captains tbody th[scope="row"] { color: var(--sports-ink, #101b2d); }
+.stats-captains tbody th[scope="row"] a { color: #101b2d !important; opacity: 1; visibility: visible; }
 .stats-captains .cap-usual { color: #e11d48; font-weight: 800; margin-left: 2px; cursor: help; }
 .stats-pro-scroll { overflow-x: auto; }
 .stats-pro-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }

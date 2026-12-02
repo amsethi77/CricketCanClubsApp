@@ -98,6 +98,7 @@
   // matches, by the club's captain in each match (GET /api/stats/captains, the season picked above). Nov 20 2026: every
   // match counts (NA when the card has no result) and the usual captain is used when none was picked (*).
   const captainsBox = document.getElementById("statsCaptains");
+  let captainRenderRequest = 0;
   let token = "";
   try {
     token = localStorage.getItem("cricketClubAppAuthToken") || "";
@@ -106,9 +107,18 @@
   }
   async function renderCaptains() {
     if (!captainsBox || !token) return;
+    // app.js fills the season selector asynchronously. Wait for its selected
+    // year instead of briefly rendering all-season rows that then disappear.
+    if (yearSelect && !yearSelect.options.length) {
+      captainsBox.innerHTML = `<p class="empty-state">Loading captain stats...</p>`;
+      return;
+    }
     const year = yearSelect && /^\d{4}$/.test(yearSelect.value || "") ? yearSelect.value : "";
+    const requestId = ++captainRenderRequest;
+    captainsBox.innerHTML = `<p class="empty-state">Loading captain stats...</p>`;
     const response = await fetch(`/api/stats/captains${year ? `?year=${year}` : ""}`, { headers: { "X-Auth-Token": token } }).catch(() => null);
     const data = response && response.ok ? await response.json().catch(() => null) : null;
+    if (requestId !== captainRenderRequest) return;
     if (!data || !data.club) {
       captainsBox.innerHTML = "";
       return;
@@ -136,7 +146,7 @@
             <tbody>${rows}</tbody>
           </table>
         </div>
-        <p class="cap-note"><b>NA</b>: the result isn't on the scorecard (only one innings), so it isn't in Win %.${(data.captains || []).some((row) => row.usual) ? " <b>*</b> Not picked on the scorecard: the club's usual captain (People &amp; roles / profile role Captain) who played that match." : ""}${(data.captains || []).some((row) => row.captain === "Not recorded") ? ' <b>Not recorded</b>: no captain picked and none (or more than one) of the usual captains played. Open the scorecard and pick the captain to count it.' : ""}</p>`
+        <p class="cap-note"><b>NA</b>: the result isn't on the scorecard (only one innings), so it isn't in Win %.${year ? ` Only ${esc(year)} captains are shown; change the season selector to see other years.` : ""}${(data.captains || []).some((row) => row.usual) ? " <b>*</b> Not picked on the scorecard: the club's usual captain (People &amp; roles / profile role Captain) who played that match." : ""}${(data.captains || []).some((row) => row.captain === "Not recorded") ? ' <b>Not recorded</b>: no captain picked and none (or more than one) of the usual captains played. Open the scorecard and pick the captain to count it.' : ""}</p>`
           : `<p class="empty-state">No ${year ? `${esc(year)} ` : ""}matches yet for ${esc(data.club.name)}.</p>`}
       </div>`;
   }

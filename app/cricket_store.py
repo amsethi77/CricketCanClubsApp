@@ -4242,7 +4242,9 @@ def _team_row_id(team: dict[str, Any], club_id: str = "") -> str:
 def _member_team_memberships(member: dict[str, Any]) -> list[dict[str, Any]]:
     memberships: list[dict[str, Any]] = []
     seen: set[str] = set()
-    primary_team = str(member.get("team_name") or "Club").strip()
+    primary_club_id = str(member.get("primary_club_id") or "").strip()
+    primary_club_name = str(member.get("primary_club_name") or "").strip()
+    primary_team = str(member.get("team_name") or primary_club_name or ("Club" if primary_club_id else "")).strip()
 
     def append_membership(
         team_name: str,
@@ -4282,14 +4284,15 @@ def _member_team_memberships(member: dict[str, Any]) -> list[dict[str, Any]]:
             membership["display_name"] = str(display_name).strip()
         memberships.append(membership)
 
-    append_membership(
-        primary_team,
-        is_primary=True,
-        club_id=str(member.get("primary_club_id") or "").strip(),
-        club_name=str(member.get("primary_club_name") or "").strip(),
-        display_name=str(member.get("primary_club_name") or member.get("team_name") or primary_team).strip(),
-        team_type="club" if str(member.get("primary_club_id") or "").strip() else "",
-    )
+    if primary_team:
+        append_membership(
+            primary_team,
+            is_primary=True,
+            club_id=primary_club_id,
+            club_name=primary_club_name,
+            display_name=str(primary_club_name or member.get("team_name") or primary_team).strip(),
+            team_type="club" if primary_club_id else "",
+        )
     for raw in member.get("team_memberships", []) or member.get("memberships", []) or []:
         if isinstance(raw, str):
             append_membership(raw, is_primary=str(raw).strip() == primary_team)

@@ -19,12 +19,12 @@
 
 .acm-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.9fr);
   gap: 18px;
   align-items: start;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1120px) {
   .acm-grid {
     grid-template-columns: 1fr;
   }
@@ -94,9 +94,9 @@
 
 .acm-club {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 8px 14px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 14px;
+  align-items: start;
   padding: 12px 14px;
   border: 1px solid var(--acx-line, #e3e9f2);
   border-radius: 12px;
@@ -121,10 +121,16 @@
 }
 
 .acm-club-main {
+  grid-column: 1 / -1;
   display: flex;
   gap: 12px;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
+}
+
+.acm-club-main > div:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .acm-club-main strong {
@@ -179,10 +185,11 @@
 
 .acm-club-stats {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   font-size: 0.82rem;
   color: var(--acx-muted, #5c6f8a);
-  white-space: nowrap;
+  align-items: center;
 }
 
 .acm-club-stats b {
@@ -191,8 +198,15 @@
 
 .acm-club-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   justify-content: flex-end;
+  min-width: 0;
+}
+
+.acm-club-actions .acm-btn {
+  width: auto;
+  max-width: 100%;
 }
 
 .acm-btn {
@@ -294,25 +308,33 @@
 
 .acm-merge-pick {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  gap: 8px;
-  align-items: end;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: stretch;
 }
 
-@media (max-width: 480px) {
-  .acm-merge-pick {
-    grid-template-columns: 1fr;
-  }
-  .acm-arrow {
-    transform: rotate(90deg);
-    justify-self: center;
-  }
+.acm-merge-pick select {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .acm-arrow {
   font-size: 1.3rem;
   color: var(--acx-blue, #1f6fe5);
-  padding-bottom: 8px;
+  transform: rotate(90deg);
+  justify-self: center;
+  padding: 0;
+}
+
+@media (max-width: 640px) {
+  .acm-club-stats {
+    grid-column: 1 / -1;
+  }
+  .acm-club-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
 }
 
 .acm-compare {
@@ -851,6 +873,20 @@
   white-space: nowrap;
 }
 
+.acp-remove-person {
+  align-self: center;
+  grid-column: 4;
+  grid-row: 2;
+  justify-self: end;
+  border: 1px solid #f2b8c0;
+  color: #be123c;
+  white-space: nowrap;
+}
+
+.acp-remove-person:hover {
+  background: #fff1f2;
+}
+
 .acp-editor {
   margin: -2px 0 8px;
   padding: 14px;
@@ -893,6 +929,13 @@
 
   .acp-edit {
     grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: start;
+  }
+
+  .acp-remove-person {
+    grid-column: 1 / -1;
+    grid-row: auto;
     justify-self: start;
   }
 }

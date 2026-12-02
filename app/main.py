@@ -1068,7 +1068,7 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
         <script src="/assets/zoom_lock.js?v=20261123a"></script>
         <title>Select Club · CricketClubApp</title>
-        <link rel="stylesheet" href="/assets/styles.css?v=20261201type3" />
+        <link rel="stylesheet" href="/assets/styles.css?v=20261202namescaptains" />
         <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/public_match.css?v=20261201brand" />
@@ -3343,7 +3343,7 @@ def _unlink_member_from_club_auth(member_id: str, club_id: str, fallback_primary
         return
     with _auth_connection() as connection:
         user_rows = connection.execute(
-            "SELECT id, primary_club_id FROM app_users WHERE member_id = ?",
+            "SELECT id, primary_club_id, role FROM app_users WHERE member_id = ?",
             (clean_member_id,),
         ).fetchall()
         user_ids = [int(row["id"]) for row in user_rows]
@@ -3357,25 +3357,83 @@ def _unlink_member_from_club_auth(member_id: str, club_id: str, fallback_primary
         )
         for row in user_rows:
             current_primary = str(row["primary_club_id"] or "").strip()
-            if current_primary.lower() != clean_club_id.lower():
-                continue
-            replacement = str(fallback_primary_club_id or "").strip() or None
-            connection.execute(
-                "UPDATE app_users SET primary_club_id = ? WHERE id = ?",
-                (replacement, int(row["id"])),
-            )
-        if user_ids and fallback_primary_club_id:
+            if current_primary.lower() == clean_club_id.lower():
+                replacement = str(fallback_primary_club_id or "").strip() or None
+                connection.execute(
+                    "UPDATE app_users SET primary_club_id = ? WHERE id = ?",
+                    (replacement, int(row["id"])),
+                )
+            base_role = _normalize_role_name(row["role"])
+            if base_role in {"club_admin", "captain"}:
+                remaining_role = connection.execute(
+                    "SELECT 1 FROM app_user_club_roles WHERE user_id = ? AND lower(role_name) = ? LIMIT 1",
+                    (int(row["id"]), base_role),
+                ).fetchone()
+                if not remaining_role:
+                    connection.execute("UPDATE app_users SET role = 'player' WHERE id = ?", (int(row["id"]),))
+        if user_ids:
             connection.execute(
                 "UPDATE app_auth_sessions SET current_club_id = ? WHERE user_id IN ({}) AND current_club_id = ?".format(",".join("?" for _ in user_ids)),
-                (fallback_primary_club_id, *user_ids, clean_club_id),
+                (str(fallback_primary_club_id or "").strip() or None, *user_ids, clean_club_id),
             )
 
 
-def _retarget_club_links_after_deletion(removed_club_id: str, replacement_club_id: str = "") -> None:
+def _club_id_after_deletion(store: dict[str, Any], removed_club_id: str, *preferred_ids: Any) -> str:
+    removed = str(removed_club_id or "").strip()
+    available = {
+        str(club.get("id") or "").strip()
+        for club in store.get("clubs", []) or []
+        if isinstance(club, dict) and str(club.get("id") or "").strip() and str(club.get("id") or "").strip() != removed
+    }
+    for candidate in preferred_ids:
+        clean = str(candidate or "").strip()
+        if clean in available:
+            return clean
+    return ""
+
+
+def _member_club_ids_after_deletion(member: dict[str, Any] | None, available: set[str]) -> list[str]:
+    if not isinstance(member, dict):
+        return []
+    candidates = [member.get("primary_club_id")]
+    candidates.extend(
+        membership.get("club_id")
+        for field in ("club_memberships", "team_memberships")
+        for membership in member.get(field, []) or []
+        if isinstance(membership, dict)
+    )
+    return list(dict.fromkeys(str(value or "").strip() for value in candidates if str(value or "").strip() in available))
+
+
+def _retarget_club_links_after_deletion(
+    removed_club_id: str,
+    replacement_club_id: str = "",
+    store: dict[str, Any] | None = None,
+) -> None:
     removed = str(removed_club_id or "").strip()
     if not removed:
         return
-    replacement = str(replacement_club_id or "").strip() or None
+    store = store if isinstance(store, dict) else {}
+    available = {
+        str(club.get("id") or "").strip()
+        for club in store.get("clubs", []) or []
+        if isinstance(club, dict) and str(club.get("id") or "").strip() and str(club.get("id") or "").strip() != removed
+    }
+    members_by_id = {
+        str(member.get("id") or "").strip(): member
+        for member in store.get("members", []) or []
+        if isinstance(member, dict) and str(member.get("id") or "").strip()
+    }
+    site_fallback = str(replacement_club_id or "").strip()
+    if site_fallback not in available:
+        viewer = store.get("viewer_profile") if isinstance(store.get("viewer_profile"), dict) else {}
+        base_club = store.get("club") if isinstance(store.get("club"), dict) else {}
+        site_fallback = _club_id_after_deletion(
+            store,
+            removed,
+            viewer.get("primary_club_id"),
+            base_club.get("id"),
+        )
     with _auth_connection() as connection:
         connection.execute(
             "DELETE FROM app_user_club_roles WHERE club_id = ?",
@@ -3385,26 +3443,55 @@ def _retarget_club_links_after_deletion(removed_club_id: str, replacement_club_i
             "DELETE FROM app_player_season_availability WHERE club_id = ?",
             (removed,),
         )
-        connection.execute(
+        users = connection.execute(
             """
-            UPDATE app_users
-            SET primary_club_id = CASE WHEN primary_club_id = ? THEN ? ELSE primary_club_id END
+            SELECT id, role, member_id, primary_club_id
+            FROM app_users
             WHERE primary_club_id = ?
+               OR id IN (SELECT user_id FROM app_auth_sessions WHERE current_club_id = ?)
             """,
-            (removed, replacement, removed),
-        )
-        connection.execute(
-            """
-            UPDATE app_auth_sessions
-            SET current_club_id = CASE WHEN current_club_id = ? THEN ? ELSE current_club_id END
-            WHERE current_club_id = ?
-            """,
-            (removed, replacement, removed),
-        )
-        connection.execute(
-            "UPDATE app_user_profile SET primary_club_id = ? WHERE id = 1",
-            (replacement,),
-        )
+            (removed, removed),
+        ).fetchall()
+        for row in users:
+            user_id = int(row["id"])
+            role = _normalize_role_name(row["role"] or "player")
+            member = members_by_id.get(str(row["member_id"] or "").strip())
+            member_clubs = _member_club_ids_after_deletion(member, available)
+            role_clubs = [
+                str(item["club_id"] or "").strip()
+                for item in connection.execute(
+                    "SELECT club_id FROM app_user_club_roles WHERE user_id = ? ORDER BY created_at, club_id",
+                    (user_id,),
+                ).fetchall()
+                if str(item["club_id"] or "").strip() in available
+            ]
+            is_superadmin = role == "superadmin"
+            candidates = [str(row["primary_club_id"] or "").strip()] + member_clubs + role_clubs
+            if is_superadmin:
+                candidates.append(site_fallback)
+            fallback = next((club_id for club_id in candidates if club_id in available), "")
+            updates: list[Any] = []
+            assignments: list[str] = []
+            if str(row["primary_club_id"] or "").strip() == removed:
+                assignments.append("primary_club_id = ?")
+                updates.append(fallback or None)
+                if role in {"club_admin", "captain"}:
+                    assignments.append("role = ?")
+                    updates.append("player")
+            if assignments:
+                connection.execute(f"UPDATE app_users SET {', '.join(assignments)} WHERE id = ?", (*updates, user_id))
+            if not fallback and is_superadmin:
+                fallback = site_fallback
+            connection.execute(
+                "UPDATE app_auth_sessions SET current_club_id = ? WHERE user_id = ? AND current_club_id = ?",
+                (fallback or None, user_id, removed),
+            )
+        profile = connection.execute("SELECT primary_club_id FROM app_user_profile WHERE id = 1").fetchone()
+        if profile and str(profile["primary_club_id"] or "").strip() == removed:
+            connection.execute(
+                "UPDATE app_user_profile SET primary_club_id = ? WHERE id = 1",
+                (site_fallback or None,),
+            )
 
 
 def _retarget_member_team_memberships(member: dict[str, Any], removed_club: dict[str, Any]) -> tuple[bool, str]:
@@ -3424,27 +3511,70 @@ def _retarget_member_team_memberships(member: dict[str, Any], removed_club: dict
         if club_id in removed_team_names or club_name in removed_team_names or team_name in removed_team_names:
             continue
         updated_memberships.append(dict(raw_membership))
-    member["team_memberships"] = updated_memberships
+    updated_clubs = [
+        dict(club_membership)
+        for club_membership in member.get("club_memberships", []) or []
+        if isinstance(club_membership, dict)
+        and not _club_matches_removed_club(
+            str(club_membership.get("club_id") or ""),
+            str(club_membership.get("club_name") or ""),
+            removed_club,
+        )
+    ]
+    current_primary_id = str(member.get("primary_club_id") or "").strip()
+    current_primary_name = str(member.get("primary_club_name") or "").strip()
+    primary_was_removed = _club_matches_removed_club(current_primary_id, current_primary_name, removed_club)
+
     if updated_memberships:
         primary = next((item for item in updated_memberships if item.get("is_primary")), updated_memberships[0])
-        member["team_name"] = str(primary.get("team_name") or primary.get("display_name") or member.get("team_name") or "").strip()
+        for item in updated_memberships:
+            item["is_primary"] = item is primary
+        member["team_memberships"] = updated_memberships
+        member["team_name"] = str(primary.get("team_name") or primary.get("display_name") or "").strip()
+        primary_club_id = str(primary.get("club_id") or "").strip()
+        primary_club_name = str(primary.get("club_name") or "").strip()
+        if not primary_club_id and not primary_club_name:
+            other_club_membership = next(
+                (
+                    item
+                    for item in updated_memberships
+                    if str(item.get("club_id") or "").strip() or str(item.get("club_name") or "").strip()
+                ),
+                None,
+            )
+            if other_club_membership:
+                primary_club_id = str(other_club_membership.get("club_id") or "").strip()
+                primary_club_name = str(other_club_membership.get("club_name") or "").strip()
+        if primary_club_id or primary_club_name:
+            member["primary_club_id"] = primary_club_id
+            member["primary_club_name"] = primary_club_name
+        elif primary_was_removed:
+            member["primary_club_id"] = ""
+            member["primary_club_name"] = ""
         if "club_memberships" in member:
-            member["club_memberships"] = [
-                dict(club_membership)
-                for club_membership in member.get("club_memberships", []) or []
-                if not _club_matches_removed_club(
-                    str(club_membership.get("club_id") or ""),
-                    str(club_membership.get("club_name") or ""),
-                    removed_club,
-                )
-            ]
-            if not member["club_memberships"]:
+            if updated_clubs:
+                member["club_memberships"] = updated_clubs
+            else:
                 member.pop("club_memberships", None)
         return True, ""
+
+    if updated_clubs:
+        primary = updated_clubs[0]
+        member.pop("team_memberships", None)
+        member["club_memberships"] = updated_clubs
+        member["team_name"] = str(primary.get("team_name") or member.get("team_name") or primary.get("club_name") or "").strip()
+        member["primary_club_id"] = str(primary.get("club_id") or "").strip()
+        member["primary_club_name"] = str(primary.get("club_name") or "").strip()
+        return True, ""
+
     member["team_name"] = ""
-    if "club_memberships" in member:
-        member.pop("club_memberships", None)
-    return False, str(member.get("name") or "").strip()
+    member.pop("team_memberships", None)
+    member.pop("club_memberships", None)
+    if primary_was_removed:
+        member["primary_club_id"] = ""
+        member["primary_club_name"] = ""
+        return False, str(member.get("name") or "").strip()
+    return bool(current_primary_id or current_primary_name), ""
 
 
 def _touch_fixture_audit(match: dict[str, Any], user_row: sqlite3.Row, created: bool = False) -> None:
@@ -8218,11 +8348,11 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
         <script src="/assets/zoom_lock.js?v=20261123a"></script>
         <title>Admin center · CricketClubApp</title>
-        <link rel="stylesheet" href="/assets/styles.css?v=20261201type3" />
+        <link rel="stylesheet" href="/assets/styles.css?v=20261202namescaptains" />
         <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/scorecards.css?v=20261117s" />
-        <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261201brand" />
+        <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202remove" />
         <link rel="stylesheet" href="/assets/admin_center.css?v=20261120a" />
         <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
       </head>
@@ -8428,7 +8558,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <script src="/assets/admin_center.js?v=20261126a"></script>
         <script src="/assets/admin_whatsapp.js?v=20261117b"></script>
         <script src="/assets/admin_reread.js?v=20261024a"></script>
-        <script src="/assets/admin_clubs.js?v=20261201clubid"></script>
+        <script src="/assets/admin_clubs.js?v=20261202remove"></script>
         <script src="/assets/admin_photos.js?v=20261119b"></script>
       </body>
     </html>
@@ -8451,10 +8581,10 @@ def _club_admin_center_html() -> HTMLResponse:
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
     <script src="/assets/zoom_lock.js?v=20261123a"></script>
     <title>Admin center · CricketClubApp</title>
-    <link rel="stylesheet" href="/assets/styles.css?v=20261201type3" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261202namescaptains" />
     <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
-    <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261201brand" />
+    <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202remove" />
     <link rel="stylesheet" href="/assets/admin_center.css?v=20261120a" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
@@ -8475,7 +8605,7 @@ def _club_admin_center_html() -> HTMLResponse:
       </section>
     </div>
     <script src="/assets/multipage.js?v=20261201tableguard"></script>
-    <script src="/assets/admin_clubs.js?v=20261201clubid"></script>
+    <script src="/assets/admin_clubs.js?v=20261202remove"></script>
   </body>
 </html>"""
     return HTMLResponse(body, headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"})
@@ -11216,12 +11346,36 @@ def _reviewer_can_decide(store: dict[str, Any], user_row: sqlite3.Row, current_c
     if "superadmin" in _user_role_names(user_row, current_club_id):
         return True
     reviewer_ids = set(_user_club_ids(store, user_row, current_club_id))
-    reviewer_names = [str(club.get("name") or "") for club in store.get("clubs", []) or [] if str(club.get("id") or "") in reviewer_ids]
-    return any(
-        _same_team_name(str(link.get("club_name") or ""), club_name)
-        for link in member.get("club_memberships", []) or [] if isinstance(link, dict)
-        for club_name in reviewer_names
-    )
+    reviewer_clubs = [club for club in store.get("clubs", []) or [] if str(club.get("id") or "") in reviewer_ids]
+    reviewer_names = [
+        str(name or "")
+        for club in reviewer_clubs
+        for name in [club.get("name"), club.get("short_name"), *(club.get("aliases") or [])]
+        if str(name or "").strip()
+    ]
+    member_club_ids = {
+        str(value or "").strip()
+        for value in [member.get("club_id"), member.get("primary_club_id")]
+        if str(value or "").strip()
+    }
+    member_club_names = {
+        str(value or "").strip()
+        for value in [member.get("club_name"), member.get("primary_club_name")]
+        if str(value or "").strip()
+    }
+    for field in ("club_memberships", "team_memberships"):
+        for link in member.get(field) or []:
+            if not isinstance(link, dict):
+                continue
+            club_id = str(link.get("club_id") or "").strip()
+            if club_id:
+                member_club_ids.add(club_id)
+            for name in (link.get("club_name"), link.get("team_name")):
+                if str(name or "").strip():
+                    member_club_names.add(str(name).strip())
+    if member_club_ids & reviewer_ids:
+        return True
+    return any(_same_team_name(member_name, reviewer_name) for member_name in member_club_names for reviewer_name in reviewer_names)
 
 
 def _member_by_id(store: dict[str, Any], member_id: str) -> dict[str, Any] | None:
@@ -12293,7 +12447,7 @@ def _describe_deletion_blockers(blockers: dict[str, int]) -> str:
 
 
 def _delete_club_core(club_id: str, token: str | None, confirmation: str = "") -> dict[str, Any]:
-    user_row, _ = _auth_user_from_token(token)
+    user_row, current_club_id = _auth_user_from_token(token)
     _require_superadmin(token)
     store = load_store()
     club = next((item for item in store.get("clubs", []) if str(item.get("id") or "").strip() == str(club_id or "").strip()), None)
@@ -12315,15 +12469,21 @@ def _delete_club_core(club_id: str, token: str | None, confirmation: str = "") -
     if str(confirmation or "").strip() != expected:
         raise HTTPException(status_code=400, detail=f'Type "{expected}" exactly to confirm club deletion.')
 
-    replacement_club = next(
-        (
-            item
-            for item in store.get("clubs", [])
-            if str(item.get("id") or "").strip() != removed_club_id
-        ),
-        {},
+    viewer_profile_before = store.get("viewer_profile") if isinstance(store.get("viewer_profile"), dict) else {}
+    root_club_before = store.get("club") if isinstance(store.get("club"), dict) else {}
+    site_fallback_club_id = _club_id_after_deletion(
+        store,
+        removed_club_id,
+        viewer_profile_before.get("primary_club_id"),
+        root_club_before.get("id"),
     )
-    replacement_club_id = str(replacement_club.get("id") or "").strip()
+    actor_fallback_club_id = _club_id_after_deletion(
+        store,
+        removed_club_id,
+        current_club_id,
+        user_row["primary_club_id"],
+        site_fallback_club_id if "superadmin" in _user_role_names(user_row, current_club_id) else "",
+    )
 
     retained_members: list[dict[str, Any]] = []
     removed_member_names: list[str] = []
@@ -12372,7 +12532,7 @@ def _delete_club_core(club_id: str, token: str | None, confirmation: str = "") -
             removed_club_name.lower(),
             removed_short_name.lower(),
         }:
-            primary_club_id = club_ids[0] if club_ids else replacement_club_id
+            primary_club_id = club_ids[0] if club_ids else ""
             primary_club_name = ""
         if not club_ids and not primary_club_id:
             continue
@@ -12392,9 +12552,9 @@ def _delete_club_core(club_id: str, token: str | None, confirmation: str = "") -
     viewer_profile = dict(store.get("viewer_profile", {}))
     current_primary = str(viewer_profile.get("primary_club_id") or "").strip()
     if current_primary.lower() == removed_club_id.lower():
-        viewer_profile["primary_club_id"] = replacement_club_id
-        replacement = _club_by_identifier(store.get("clubs", []), replacement_club_id) if replacement_club_id else None
-        viewer_profile["primary_club_name"] = str((replacement or {}).get("name") or replacement_club_id or "").strip()
+        viewer_profile["primary_club_id"] = site_fallback_club_id
+        replacement = _club_by_identifier(store.get("clubs", []), site_fallback_club_id) if site_fallback_club_id else None
+        viewer_profile["primary_club_name"] = str((replacement or {}).get("name") or site_fallback_club_id or "").strip()
     viewer_profile["followed_player_names"] = [
         name
         for name in viewer_profile.get("followed_player_names", []) or []
@@ -12407,9 +12567,9 @@ def _delete_club_core(club_id: str, token: str | None, confirmation: str = "") -
         for item in store.get("clubs", [])
         if str(item.get("id") or "").strip() != removed_club_id
     ]
-    store["club"] = _selected_club(store, replacement_club_id) if replacement_club_id else {}
+    store["club"] = _selected_club(store, site_fallback_club_id) if site_fallback_club_id else {}
 
-    _retarget_club_links_after_deletion(removed_club_id, replacement_club_id)
+    _retarget_club_links_after_deletion(removed_club_id, site_fallback_club_id, store)
     save_store(store)
     refreshed = load_store()
     _audit_event(
@@ -12420,7 +12580,7 @@ def _delete_club_core(club_id: str, token: str | None, confirmation: str = "") -
         club_id=removed_club_id,
         club_name=removed_club_name,
         details={
-            "replacement_club_id": replacement_club_id,
+            "replacement_club_id": actor_fallback_club_id,
             "removed_members": removed_member_names,
             "retained_archive_count": len(cleaned_archives),
         },
@@ -12428,8 +12588,8 @@ def _delete_club_core(club_id: str, token: str | None, confirmation: str = "") -
     )
     return {
         "message": f"{club.get('name') or 'Club'} removed from the database.",
-        "dashboard": current_dashboard(refreshed, replacement_club_id),
-        "club_id": replacement_club_id,
+        "dashboard": current_dashboard(refreshed, actor_fallback_club_id),
+        "club_id": actor_fallback_club_id,
         "club_name": removed_club_name,
     }
 
@@ -13210,6 +13370,86 @@ def set_club_role(club_id: str, user_id: int, request: ClubRoleRequest, x_auth_t
     _audit_event("club.role", "club", club_id, actor=user_row, club_id=club_id, club_name=str(club.get("name") or ""), details={"user_id": user_id, "role": role}, source="api")
     label = {"player": "Player", "captain": "Captain", "club_admin": "Club admin"}[role]
     return {"message": f"{target['display_name'] or 'The account'} is now {label} of {club.get('name') or 'the club'}.", "role": role}
+
+
+@app.delete("/api/admin/clubs/{club_id}/people/{user_id}")
+def remove_club_person(club_id: str, user_id: int, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    actor, _ = _auth_user_from_token(x_auth_token)
+    store = load_store()
+    club = _club_for_people(actor, store, club_id)
+    with _auth_connection() as connection:
+        target = connection.execute(
+            "SELECT id, display_name, role, member_id, primary_club_id FROM app_users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        if not target:
+            raise HTTPException(status_code=404, detail="Account not found.")
+        if str(target["role"] or "") == "superadmin":
+            raise HTTPException(status_code=400, detail="A superadmin cannot be removed from a club.")
+        people = _club_people(store, club)
+        if not any(int(person["user_id"] or 0) == user_id for person in people):
+            raise HTTPException(status_code=404, detail="This person is not linked to the selected club.")
+        admins = _club_admin_user_ids(club_id)
+        target_is_admin = user_id in admins
+        if target_is_admin and len(admins) <= 1:
+            raise HTTPException(status_code=400, detail="This is the club's only club admin. Assign another club admin before removing this person.")
+
+    member_id = str(target["member_id"] or "").strip()
+    member = next((item for item in store.get("members", []) or [] if str(item.get("id") or "").strip() == member_id), None)
+    fallback_primary_club_id = ""
+    if member and member_in_club(member, club_id, str(club.get("name") or "")):
+        keep_member, _ = _retarget_member_team_memberships(member, club)
+        remaining_memberships = list(member.get("club_memberships", []) or [])
+        if remaining_memberships:
+            fallback_primary_club_id = str(remaining_memberships[0].get("club_id") or "").strip()
+        elif keep_member:
+            first_membership = (member.get("team_memberships") or [{}])[0]
+            fallback_primary_club_id = str(first_membership.get("club_id") or "").strip() if isinstance(first_membership, dict) else ""
+        _unlink_member_from_club_auth(member_id, club_id, fallback_primary_club_id)
+        save_store(store)
+    else:
+        available = {str(item.get("id") or "").strip() for item in store.get("clubs", []) or [] if str(item.get("id") or "").strip() != club_id}
+        member_clubs = _member_club_ids_after_deletion(member, available)
+        with _auth_connection() as connection:
+            role_clubs = [
+                str(row["club_id"] or "").strip()
+                for row in connection.execute(
+                    "SELECT club_id FROM app_user_club_roles WHERE user_id = ? AND club_id != ? ORDER BY created_at, club_id",
+                    (user_id, club_id),
+                ).fetchall()
+                if str(row["club_id"] or "").strip() in available
+            ]
+            current_primary = str(target["primary_club_id"] or "").strip()
+            fallback_primary_club_id = next((item for item in [current_primary, *member_clubs, *role_clubs] if item in available), "")
+            connection.execute("DELETE FROM app_user_club_roles WHERE user_id = ? AND club_id = ?", (user_id, club_id))
+            connection.execute("DELETE FROM app_player_season_availability WHERE user_id = ? AND club_id = ?", (user_id, club_id))
+            if current_primary == club_id:
+                connection.execute("UPDATE app_users SET primary_club_id = ? WHERE id = ?", (fallback_primary_club_id or None, user_id))
+            base_role = _normalize_role_name(target["role"] or "player")
+            if base_role in {"club_admin", "captain"}:
+                has_role = connection.execute(
+                    "SELECT 1 FROM app_user_club_roles WHERE user_id = ? AND lower(role_name) = ? LIMIT 1",
+                    (user_id, base_role),
+                ).fetchone()
+                if not has_role:
+                    connection.execute("UPDATE app_users SET role = 'player' WHERE id = ?", (user_id,))
+            connection.execute(
+                "UPDATE app_auth_sessions SET current_club_id = ? WHERE user_id = ? AND current_club_id = ?",
+                (fallback_primary_club_id or None, user_id, club_id),
+            )
+
+    display_name = str((member or {}).get("name") or target["display_name"] or "This person")
+    _audit_event(
+        "club.person_removed",
+        "club",
+        club_id,
+        actor=actor,
+        club_id=club_id,
+        club_name=str(club.get("name") or ""),
+        details={"user_id": user_id, "member_id": member_id, "name": display_name},
+        source="api",
+    )
+    return {"message": f"{display_name} was removed from {club.get('name') or 'the club'}. Their account and match history were kept."}
 
 
 # ---------------------------------------------------------------------------------------------------------------

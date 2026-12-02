@@ -169,6 +169,7 @@
           <small>${person.account_name && person.account_name !== person.name ? `Account: ${esc(person.account_name)} · ` : ""}${person.contact ? esc(person.contact) : person.user_id ? "Signed up" : "Player only"}</small></div></div>
         <label class="acp-field"><span>Club role</span>${clubRole}</label>
         <label class="acp-field"><span>Playing role</span>${playing}</label>
+        ${person.user_id && !person.is_superadmin ? `<button class="acm-btn acp-remove-person" type="button" data-remove-person="${person.user_id}" data-remove-name="${esc(person.name)}">Remove from club</button>` : ""}
         ${person.member_id ? `<button class="acm-btn acp-edit" type="button" data-edit-member="${esc(person.member_id)}" aria-label="Edit ${esc(person.name)}'s profile">✏️ Edit</button>` : ""}
       </div>`;
   }
@@ -315,7 +316,35 @@
     }
   }, true);
 
-  root.addEventListener("click", (event) => {
+  root.addEventListener("click", async (event) => {
+    const removePerson = event.target.closest("[data-remove-person]");
+    if (removePerson) {
+      const box = removePerson.closest("[data-people-box]");
+      const clubId = box.dataset.peopleBox;
+      const name = removePerson.dataset.removeName || "this person";
+      if (!window.confirm(`Remove ${name} from this club? Their account and match history will be kept. If they belong to other clubs, those memberships will stay.`)) return;
+      removePerson.disabled = true;
+      try {
+        const result = await api(`/api/admin/clubs/${encodeURIComponent(clubId)}/people/${encodeURIComponent(removePerson.dataset.removePerson)}`, { method: "DELETE" });
+        await load();
+        const updatedBox = peopleBox();
+        if (updatedBox) {
+          updatedBox.hidden = false;
+          updatedBox.dataset.peopleBox = clubId;
+          people[clubId] = await api(`/api/admin/clubs/${encodeURIComponent(clubId)}/people`);
+          renderPeople(clubId);
+          showPeopleMessage(clubId, result.message || `${name} removed from the club.`, "success");
+        }
+      } catch (error) {
+        removePerson.disabled = false;
+        const message = box.querySelector("[data-acp-msg]");
+        if (message) {
+          message.textContent = error.message;
+          message.className = "acm-msg is-error";
+        }
+      }
+      return;
+    }
     const editMember = event.target.closest("[data-edit-member]");
     if (editMember) {
       openMemberEdit(editMember.closest("[data-people-box]").dataset.peopleBox, editMember.dataset.editMember);

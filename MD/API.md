@@ -53,7 +53,7 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | POST | `/api/viewer-profile` | Update Viewer Profile |
 | POST | `/api/viewer-profile/follow-player` | Follow Player |
 
-### Admin: clubs, people and roles (17)
+### Admin: clubs, people and roles (18)
 
 | Method | Path | What it does |
 | --- | --- | --- |
@@ -73,6 +73,7 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | POST | `/api/admin/clubs/{club_id}/people/members/{member_id}/playing-role` | Set Playing Role |
 | GET | `/api/admin/clubs/{club_id}/people/members/{member_id}/profile` | Get Member Profile For Edit |
 | POST | `/api/admin/clubs/{club_id}/people/members/{member_id}/profile` | Save Member Profile For Edit |
+| DELETE | `/api/admin/clubs/{club_id}/people/{user_id}` | Remove Club Person |
 | POST | `/api/admin/clubs/{club_id}/people/{user_id}/club-role` | Set Club Role |
 
 ### Admin: duplicate players (AI name check) (8)
@@ -330,4 +331,4 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/tour` | Tour Status |
 | POST | `/api/tour/seen` | Tour Seen |
 
-183 APIs.
+184 APIs.
