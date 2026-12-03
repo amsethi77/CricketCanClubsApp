@@ -3880,33 +3880,33 @@ function renderHomeRankingsPreview() {
   const fieldingRows = (state.dashboard?.fielding_rankings || []).slice(0, 3);
   elements.homeRankingsPreview.innerHTML = `
     <article class="summary-card rankings-preview-card">
-      <span>Batting</span>
+      <span>🏏 Batting</span>
       <div class="rankings-preview-list">
         ${renderPreviewCards(battingRows, "No batting rankings yet.", (item) => `
           <div class="rankings-preview-item">
-            <strong>#${item.rank} ${playerNameLink(item.player_name)}</strong>
+            <strong>${item.rank === 1 ? '<span class="preview-trophy" title="Top Batter" aria-label="Top Batter">🏆</span>' : ""}#${item.rank} ${playerNameLink(item.player_name)}</strong>
             ${rankingStatsHtml(item, "batting")}
           </div>
       `)}
       </div>
     </article>
     <article class="summary-card rankings-preview-card">
-      <span>Bowling</span>
+      <span>🔴 Bowling</span>
       <div class="rankings-preview-list">
         ${renderPreviewCards(bowlingRows, "No bowling rankings yet.", (item) => `
           <div class="rankings-preview-item">
-            <strong>#${item.rank} ${playerNameLink(item.player_name)}</strong>
+            <strong>${item.rank === 1 ? '<span class="preview-trophy" title="Top Bowler" aria-label="Top Bowler">🏆</span>' : ""}#${item.rank} ${playerNameLink(item.player_name)}</strong>
             ${rankingStatsHtml(item, "bowling")}
           </div>
       `)}
       </div>
     </article>
     <article class="summary-card rankings-preview-card">
-      <span>Fielding</span>
+      <span>🧢 Fielding</span>
       <div class="rankings-preview-list">
         ${renderPreviewCards(fieldingRows, "No fielding rankings yet.", (item) => `
           <div class="rankings-preview-item">
-            <strong>#${item.rank} ${playerNameLink(item.player_name)}</strong>
+            <strong>${item.rank === 1 ? '<span class="preview-trophy" title="Top Fielder" aria-label="Top Fielder">🏆</span>' : ""}#${item.rank} ${playerNameLink(item.player_name)}</strong>
             ${rankingStatsHtml(item, "fielding")}
           </div>
       `)}
@@ -4697,7 +4697,7 @@ function renderTeamPageInto(targets = {}) {
     <article class="summary-card"><span>Team</span><strong>${team.display_name || team.name}</strong></article>
     <article class="summary-card"><span>Roster Size</span><strong>${roster.length}</strong></article>
     <article class="summary-card"><span>Fixtures</span><strong>${team.name === clubName ? state.dashboard.summary.fixture_count : fixtureInfo?.fixture_count || 0}</strong></article>
-    <article class="summary-card"><span>Top Scorer</span><strong>${scoreRows[0]?.player_name || "TBD"}</strong><p>${scoreRows[0]?.runs || 0} runs</p></article>
+    <article class="summary-card"><span>Top Scorer</span><strong>${scoreRows[0]?.player_name ? '<span class="preview-trophy" title="Top Batter" aria-label="Top Batter">🏆</span>' : ""}${scoreRows[0]?.player_name || "TBD"}</strong><p>${scoreRows[0]?.runs || 0} runs</p></article>
   `;
   }
   if (teamRosterEl) {

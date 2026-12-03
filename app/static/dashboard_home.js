@@ -53,6 +53,10 @@
     }
   }
 
+  function currentClubName() {
+    return viewerClubName || "";
+  }
+
   let myClubPromise = null;
   function myClub() {
     if (!myClubPromise) {
@@ -151,6 +155,7 @@
   let filter = "all";
   let viewerClubId = "";
   let viewerClubKey = ""; // Nov 2: fromFixture used clubKey before it existed (ReferenceError on Home)
+  let viewerClubName = "";
 
   function fromFixture(f, kindOverride) {
     const status = String(f.status_key || f.status || "").toLowerCase();
@@ -275,6 +280,7 @@
       <div>
         <p class="home-kicker">Scorecard archive</p>
         <h2>Latest scorecards</h2>
+        <div id="dashClubCurrentForm" class="dash-club-current-form" aria-live="polite"></div>
       </div>
       <a class="home-link" href="/scorecards">View all scorecards →</a>
     </div>
@@ -293,6 +299,63 @@
           ${sc.has_photo ? `<span class="home-tag">📷 Photo</span>` : ""}
         </div>
       </a>`;
+  }
+
+  function currentSeasonForm(selected) {
+    const clubId = String(viewerClubId || "");
+    if (!clubId) return [];
+    const currentYear = String(new Date().getFullYear());
+    const clubName = teamKey(currentClubName());
+    const matches = (selected.scorecards || []).map((scorecard) => ({
+      date: String(scorecard.date || "").slice(0, 10),
+      teams: (scorecard.teams || []).map((team) => ({ name: team.name, score: team.score })),
+      note: scorecard.result || "",
+    }));
+    const seen = new Set();
+    return matches
+      .filter((match) => String(match.date).startsWith(currentYear))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+      .map((match) => {
+        const result = String(match.note || "").trim();
+        if (!clubName || !match.teams.length || !result) return "";
+        if (/tbd|no result|not recorded|tie|draw|abandoned/i.test(result)) return "";
+        const key = `${match.date}|${match.teams.map((team) => team.name).join("|")}|${result}`;
+        if (seen.has(key)) return "";
+        seen.add(key);
+        const clubTeam = match.teams.find((team) => teamKey(team.name) === clubName);
+        if (!clubTeam) return "";
+        let winner = "";
+        const wonBy = result.match(/^(.+?)\s+(?:won|win)\b/i);
+        if (wonBy) winner = wonBy[1].trim();
+        if (!winner) {
+          const colaName = result.match(/(.+?)\s+won\s+by/i);
+          if (colaName) winner = colaName[1].trim();
+        }
+        if (winner) {
+          const normalizeIdentity = (value) => String(value || "")
+            .toLowerCase()
+            .replace(/coca/g, "cola")
+            .replace(/\b(xi|club|cricket|cc)\b/g, "")
+            .replace(/[^a-z0-9]/g, "");
+          const winnerMatchesClub =
+            normalizeIdentity(winner) === normalizeIdentity(clubTeam.name)
+            || normalizeIdentity(winner) === normalizeIdentity(currentClubName());
+          return winnerMatchesClub ? "W" : "L";
+        }
+        return "";
+      })
+      .filter(Boolean)
+      .slice(0, 10);
+  }
+
+  function renderClubCurrentForm(selected) {
+    const form = currentSeasonForm(selected);
+    const box = scPanel.querySelector("#dashClubCurrentForm");
+    if (!box) return;
+    const year = new Date().getFullYear();
+    box.innerHTML = form.length
+      ? `<span class="dash-form-year">${year}</span>${form.map((result) => `<span class="dash-form-result is-${result === "W" ? "win" : "loss"}" title="${result === "W" ? "Win" : "Loss"}">${esc(result)}</span>`).join("")}`
+      : `<span class="dash-form-year">${year}</span><span class="dash-form-empty">No decided results yet</span>`;
   }
 
   // ---------- 4. AI Assistant card at the bottom of Home ----------
@@ -338,6 +401,7 @@
     const club = bundle.club || {};
     viewerClubId = String(club.id || "");
     viewerClubKey = teamKey(club.name);
+    viewerClubName = String(club.name || "");
     const clubId = viewerClubId;
     const clubKey = viewerClubKey;
     const mineFirst = (a, b) => Number(b.club === clubId) - Number(a.club === clubId);
@@ -404,6 +468,7 @@
     grid.innerHTML = selected.scorecards.length
       ? selected.scorecards.slice(0, 4).map(scCard).join("")
       : `<div class="home-empty">No published scorecards for your club yet. <a href="/scorecards/upload">Upload a scorecard photo</a></div>`;
+    renderClubCurrentForm(selected);
   }
 
   window.CricketClubAppPages.cachedPageLoad("home", fetchHomeData, renderHome);

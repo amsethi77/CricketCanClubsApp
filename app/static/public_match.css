@@ -1469,6 +1469,97 @@
 }
 
 /* Player profile summary (Amit, Dec 3 2026) */
+.pm-profile .pp-profile-heading {
+  align-items: center;
+}
+
+.pm-profile .pp-profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pm-profile .pp-avatar {
+  display: grid;
+  flex: 0 0 64px;
+  width: 64px;
+  height: 64px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--avatar-start, #2563eb), var(--avatar-end, #60a5fa));
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.pm-profile .pp-avatar-initials {
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.22);
+}
+
+.pm-profile .pp-avatar-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pm-profile .pp-profile-identity .pm-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pm-profile .pp-profile-name {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pm-profile .pp-achievements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pm-profile .pp-achievement {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid #fde68a;
+  border-radius: 999px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.pm-profile .pp-achievement small {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 640px) {
+  .pm-profile .pp-avatar {
+    flex-basis: 56px;
+    width: 56px;
+    height: 56px;
+  }
+
+  .pm-profile .pp-avatar-initials {
+    font-size: 1.2rem;
+  }
+}
+
 .pm-profile .pp-page-label {
   color: #64748b;
   font-size: 0.78rem;

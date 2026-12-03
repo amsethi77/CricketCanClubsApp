@@ -14,6 +14,16 @@ const profileParams = new URLSearchParams(window.location.search);
 const targetClubId = profileParams.get("club_id") || "";
 const targetMemberId = profileParams.get("member_id") || "";
 
+function stringList(value) {
+  if (Array.isArray(value)) return value.map((item) => String(item ?? "").trim()).filter(Boolean);
+  if (typeof value === "string") return value.split(",").map((item) => item.trim()).filter(Boolean);
+  return [];
+}
+
+function arrayValue(value) {
+  return Array.isArray(value) ? value : [];
+}
+
 function debug(...args) {
   if (typeof console !== "undefined" && console.debug) {
     console.debug("[PlayerProfile]", ...args);
@@ -48,14 +58,14 @@ function renderMemberships() {
     memberships.innerHTML = `<p class="empty-state">This account is not linked to a player profile yet.</p>`;
     return;
   }
-  const clubMemberships = member.club_memberships || [];
+  const clubMemberships = arrayValue(member.club_memberships);
   memberships.innerHTML =
     clubMemberships
       .map(
         (club) => `
           <article class="detail-card">
             <strong>${club.club_name}</strong>
-            <p>${(club.teams || []).filter((team) => team && team !== club.club_name).join(", ") || "No teams listed"}</p>
+            <p>${arrayValue(club.teams).filter((team) => team && team !== club.club_name).join(", ") || "No teams listed"}</p>
           </article>
         `
       )
@@ -69,8 +79,8 @@ function renderSnapshot() {
     return;
   }
   const stats = payload?.summary_stats || {};
-  const clubsLabel = (member.club_memberships || []).map((club) => club.club_name).filter(Boolean).join(", ") || "No clubs stored";
-  const teamsLabel = [...new Set((member.team_memberships || []).map((item) => item.display_name || item.team_name || item).filter((v) => typeof v === "string" && v))].join(", ") || "No teams stored";
+  const clubsLabel = arrayValue(member.club_memberships).map((club) => club.club_name).filter(Boolean).join(", ") || "No clubs stored";
+  const teamsLabel = [...new Set(arrayValue(member.team_memberships).map((item) => typeof item === "object" ? (item.display_name || item.team_name || "") : item).filter((v) => typeof v === "string" && v))].join(", ") || "No teams stored";
   snapshot.innerHTML = [
     summaryCard("Player ID", member.player_id || "Pending"),
     summaryCard("Full Name", member.full_name || member.name || "Player"),
@@ -104,7 +114,7 @@ function renderSnapshot() {
     member.player_id ? summaryCard("Full stats", `<a href="/players/${encodeURIComponent(member.player_id)}">Batting and bowling by year and club</a>`, "") : "",
     summaryCard(
       "Aliases",
-      (member.aliases || []).join(", ") || "No aliases stored",
+      stringList(member.aliases).join(", ") || "No aliases stored",
       "Alias matching keeps duplicate spellings tied to the same player."
     ),
     summaryCard(
@@ -156,7 +166,8 @@ function fillForm() {
   title.hidden = false;
   summary.textContent = `Selected club: ${payload?.club?.name || "Selected club"} · ${member.role || "Player"} · ${member.phone || "No mobile stored"}`;
   summary.hidden = false;
-  document.getElementById("profileFullName").value = member.full_name || "";
+  const fullNameInput = document.getElementById("profileFullName");
+  fullNameInput.value = member.full_name || "";
   document.getElementById("profilePlayerId").value = member.player_id || "";
   document.getElementById("profileDateOfBirth").value = member.date_of_birth || "";
   if (document.getElementById("profileCity")) document.getElementById("profileCity").value = member.city || "";
@@ -168,9 +179,9 @@ function fillForm() {
   document.getElementById("profileRole").value = member.role || "";
   document.getElementById("profileBattingStyle").value = member.batting_style || "";
   document.getElementById("profileBowlingStyle").value = member.bowling_style || "";
-  document.getElementById("profileAliases").value = (member.aliases || []).join(", ");
+  document.getElementById("profileAliases").value = stringList(member.aliases).join(", ");
   // Nov 4 2026: show every club the player belongs to (it used to hide club links and show only typed names)
-  document.getElementById("profileTeams").value = [...new Set((member.club_memberships || []).map((club) => club.club_name).filter(Boolean))].join(", ");
+  document.getElementById("profileTeams").value = [...new Set(arrayValue(member.club_memberships).map((club) => club.club_name).filter(Boolean))].join(", ");
   document.getElementById("profileNotes").value = member.notes || "";
   renderSnapshot();
   renderMatchHistory();
@@ -195,7 +206,7 @@ async function loadProfile(auth = null) {
       member: payload.member?.name || "",
       summaryRuns: payload.summary_stats?.runs || 0,
     });
-    setStatus(`Loaded ${payload.member?.full_name || payload.member?.name || "player"} profile.`, "success");
+    setStatus("", "success");
   } catch (error) {
     debug("Player profile load failed.", { error: error?.message || error });
     setStatus(error.message || "Player profile could not be loaded.", "error");

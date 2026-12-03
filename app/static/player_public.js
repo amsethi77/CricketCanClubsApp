@@ -116,7 +116,7 @@
   function profileSummary(p, debut, lastMatch) {
     const displayName = p.full_name && p.full_name !== p.name ? p.full_name : p.name || "This player";
     const location = [p.city, p.country].filter(Boolean).join(", ");
-    const roleLine = [p.role, p.batting_style, p.bowling_style]
+    const roleLine = [p.batting_style, p.bowling_style]
       .filter(Boolean)
       .map((value) => esc(value))
       .join(" | ");
@@ -161,6 +161,60 @@
     return playerSummaryMatches;
   }
 
+  function initials(name) {
+    const words = String(name || "").trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return "?";
+    return words.slice(0, 2).map((word) => word.charAt(0).toUpperCase()).join("");
+  }
+
+  function avatarColor(name) {
+    const colors = [
+      ["#2563eb", "#60a5fa"],
+      ["#7c3aed", "#c084fc"],
+      ["#db2777", "#fb7185"],
+      ["#dc2626", "#f97316"],
+      ["#0891b2", "#22d3ee"],
+      ["#059669", "#34d399"],
+      ["#4f46e5", "#818cf8"],
+      ["#c026d3", "#f0abfc"],
+    ];
+    let hash = 0;
+    for (const char of String(name || "player")) hash = ((hash * 31) + char.charCodeAt(0)) >>> 0;
+    return colors[hash % colors.length];
+  }
+
+  function achievementBadges(achievements) {
+    const labels = {
+      batter: ["🏆", "Top Batter"],
+      bowler: ["🏆", "Top Bowler"],
+      fielder: ["🏆", "Top Fielder"],
+      captain: ["🏆", "Captain"],
+    };
+    return (Array.isArray(achievements) ? achievements : [])
+      .map((kind) => labels[kind] ? `<span class="pp-achievement" title="${labels[kind][1]}" aria-label="${labels[kind][1]}">${labels[kind][0]}<small>${esc(labels[kind][1])}</small></span>` : "")
+      .join("");
+  }
+
+  function profileIdentity(p, achievements) {
+    const name = p.full_name || p.name || "Player";
+    const photo = String(p.picture_url || "").trim();
+    const [avatarStart, avatarEnd] = avatarColor(name);
+    const avatar = photo
+      ? `<img class="pp-avatar-photo" src="${esc(photo)}" alt="${esc(name)}" />`
+      : `<span class="pp-avatar-initials" aria-hidden="true">${esc(initials(name))}</span>`;
+    return `
+      <div class="cc-share-row pp-profile-heading">
+        <div class="pp-profile-identity">
+          <div class="pp-avatar" style="--avatar-start:${esc(avatarStart)};--avatar-end:${esc(avatarEnd)}">${avatar}</div>
+          <div class="pp-profile-name">
+            <h1 class="pm-title">${esc(name)}</h1>
+            <div class="pp-achievements">${achievementBadges(achievements)}</div>
+          </div>
+        </div>
+        ${window.CricketClubAppShare ? window.CricketClubAppShare.button() : ""}
+      </div>`;
+  }
+
   fetch(`/api/public/players/${encodeURIComponent(key)}`, { headers: { Accept: "application/json" } })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status === 404 ? "Player not found." : "Couldn't load this player."))))
     .then((data) => {
@@ -172,8 +226,8 @@
       playerSummaryMatches = Number(s.matches || 0);
       document.title = `${p.name || "Player"} · CricketClubApp`;
       head.innerHTML = `
-        <div class="cc-share-row"><h1 class="pm-title">${esc(p.full_name || p.name || "Player")}</h1>${window.CricketClubAppShare ? window.CricketClubAppShare.button() : ""}</div>
-        <p class="pm-info" data-pp-edit><small>Read only</small></p>`;
+        ${profileIdentity(p, data.achievements)}
+        <p class="pm-info" data-pp-edit></p>`;
       showEditButton(p);
       const bowl = data.bowling || {};
       const bowlSummary = bowl.summary || {};

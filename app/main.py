@@ -177,6 +177,7 @@ try:
         build_summary,
         build_batting_rankings,
         build_bowling_rankings,
+        build_fielding_rankings,
         build_combined_player_stats,
         club_recent_form,
         _build_materialized_member_stats,
@@ -254,6 +255,7 @@ except ModuleNotFoundError:
         build_summary,
         build_batting_rankings,
         build_bowling_rankings,
+        build_fielding_rankings,
         build_combined_player_stats,
         club_recent_form,
         _build_materialized_member_stats,
@@ -5037,6 +5039,119 @@ _RANKINGS_CACHE: dict[str, Any] = {"key": None, "payload": None}
 _RANKINGS_MINIMUM_MATCHES = 3
 
 
+def _club_season_rankings(store: dict[str, Any], club: dict[str, Any], season: str) -> dict[str, Any]:
+    scoped = scoped_store_for_club(store, club)
+    def archive_year(archive: dict[str, Any]) -> str:
+        for key in ("date", "season_year", "year"):
+            text = str(archive.get(key) or "").strip()
+            if len(text) >= 4 and text[:4].isdigit():
+                return text[:4]
+        template = archive.get("extraction_template") if isinstance(archive.get("extraction_template"), dict) else {}
+        match = template.get("match") if isinstance(template.get("match"), dict) else {}
+        nested_date = str(match.get("date") or "").strip()
+        if len(nested_date) >= 4 and nested_date[:4].isdigit():
+            return nested_date[:4]
+        date_label = str(archive.get("date_label") or archive.get("match_date") or "").strip()
+        match = re.search(r"(20\d{2}|19\d{2})", date_label)
+        return match.group(1) if match else ""
+    fixtures = [
+        fixture for fixture in _club_stat_fixtures(store, club)
+        if str(fixture.get("date") or "")[:4] == str(season)
+    ]
+    archives = [
+        archive for archive in scoped.get("archive_uploads", []) or []
+        if archive_year(archive) == str(season)
+    ]
+    stats = build_combined_player_stats(fixtures, canonical_archive_uploads(archives), scoped.get("members", []), club)
+    qualified = [row for row in stats if int(row.get("matches") or 0) >= _RANKINGS_MINIMUM_MATCHES]
+    batting = build_batting_rankings([row for row in qualified if int(row.get("runs") or 0) > 0])
+    bowling = build_bowling_rankings([row for row in qualified if int(row.get("wickets") or 0) > 0])
+    fielding = build_fielding_rankings([row for row in qualified if int(row.get("catches") or 0) > 0])
+
+    captain_member_ids: set[str] = set()
+    club_id = str(club.get("id") or "")
+    ensure_auth_schema()
+    try:
+        with _auth_connection() as connection:
+            captain_rows = connection.execute(
+                """
+                SELECT u.member_id FROM app_users u
+                WHERE u.member_id IS NOT NULL AND u.member_id != ''
+                  AND u.role = 'captain' AND u.primary_club_id = ?
+                UNION
+                SELECT u.member_id FROM app_user_club_roles r
+                JOIN app_users u ON u.id = r.user_id
+                WHERE u.member_id IS NOT NULL AND u.member_id != ''
+                  AND r.club_id = ? AND r.role_name = 'captain'
+                """,
+                (club_id, club_id),
+            ).fetchall()
+            captain_member_ids = {str(row["member_id"] or "") for row in captain_rows if str(row["member_id"] or "")}
+    except sqlite3.Error:
+        captain_member_ids = set()
+
+    def map_row(row: dict[str, Any], kind: str) -> dict[str, Any]:
+        member_id = str(row.get("member_id") or "")
+        member_match = None
+        if not member_id:
+            player_name = str(row.get("player_name") or row.get("full_name") or "").strip()
+            member_match = next(
+                (
+                    member for member in scoped.get("members", []) or []
+                    if isinstance(member, dict)
+                    and (
+                        str(member.get("name") or "").strip().casefold() == player_name.casefold()
+                        or str(member.get("full_name") or "").strip().casefold() == player_name.casefold()
+                        or player_name.casefold() in {str(alias or "").strip().casefold() for alias in (member.get("aliases") or [])}
+                    )
+                ),
+                None,
+            )
+            if member_match:
+                member_id = str(member_match.get("player_id") or member_match.get("id") or "")
+        if kind == "batting":
+            value = int(row.get("runs") or 0)
+        elif kind == "bowling":
+            value = int(row.get("wickets") or 0)
+        else:
+            value = int(row.get("catches") or 0)
+        trend: list[int] = []
+        club_member_key = str(member_id or "")
+        if club_member_key:
+            trend = [
+                int(year_row.get("runs") or 0) if kind == "batting" else int(year_row.get("wickets") or 0) if kind == "bowling" else int(year_row.get("catches") or 0)
+                for year_row in sorted(
+                    (
+                        item for item in store.get("member_year_stats", []) or []
+                        if isinstance(item, dict)
+                        and str(item.get("member_id") or "") in {club_member_key, str(member_match.get("id") or "") if member_match else ""}
+                    ),
+                    key=lambda item: str(item.get("season_year") or ""),
+                )
+            ]
+        return {
+            "rank": row.get("rank"),
+            "member_id": member_id,
+            "player_name": str(row.get("player_name") or row.get("full_name") or "Player"),
+            "runs": int(row.get("runs") or 0),
+            "batting_average": float(row.get("batting_average") or 0),
+            "wickets": int(row.get("wickets") or 0),
+            "wickets_per_match": float(row.get("wickets_per_match") or 0),
+            "catches": int(row.get("catches") or 0),
+            "matches": int(row.get("matches") or 0),
+            "trend": trend,
+            "value": value,
+        }
+
+    return {
+        "club": {"id": club_id, "name": str(club.get("name") or "")},
+        "batting": [map_row(row, "batting") for row in batting],
+        "bowling": [map_row(row, "bowling") for row in bowling],
+        "fielding": [map_row(row, "fielding") for row in fielding],
+        "captain_member_ids": sorted(captain_member_ids),
+    }
+
+
 def _season_rankings(store: dict[str, Any]) -> dict[str, Any]:
     key = str(store.get("_cache_signature") or "")
     if key and _RANKINGS_CACHE["key"] == key:
@@ -5066,6 +5181,10 @@ def _season_rankings(store: dict[str, Any]) -> dict[str, Any]:
         (row for row in qualified_rows if int(row.get("wickets") or 0) > 0),
         key=lambda row: (-int(row.get("wickets") or 0), int(row.get("matches") or 0), name(row).casefold()),
     )
+    fielding = sorted(
+        (row for row in qualified_rows if int(row.get("catches") or 0) > 0),
+        key=lambda row: (-int(row.get("catches") or 0), int(row.get("matches") or 0), name(row).casefold()),
+    )
 
     def bat(row: dict[str, Any], rank: int) -> dict[str, Any]:
         return {"rank": rank, "member_id": row.get("member_id"), "player_name": name(row), "runs": int(row.get("runs") or 0),
@@ -5079,10 +5198,39 @@ def _season_rankings(store: dict[str, Any]) -> dict[str, Any]:
                 "wickets_per_match": round(int(row.get("wickets") or 0) / matches, 2) if matches else 0.0,
                 "trend": [member_trends.get(str(row.get("member_id") or ""), {}).get(year, {}).get("wickets", 0) for year in trend_seasons], "matches": matches}
 
+    def field(row: dict[str, Any], rank: int) -> dict[str, Any]:
+        return {
+            "rank": rank,
+            "member_id": row.get("member_id"),
+            "player_name": name(row),
+            "catches": int(row.get("catches") or 0),
+            "matches": int(row.get("matches") or 0),
+        }
+
+    captain_member_ids: set[str] = set()
+    ensure_auth_schema()
+    try:
+        with _auth_connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT u.member_id FROM app_users u
+                WHERE u.member_id IS NOT NULL AND u.member_id != '' AND u.role = 'captain'
+                UNION
+                SELECT u.member_id FROM app_user_club_roles r
+                JOIN app_users u ON u.id = r.user_id
+                WHERE u.member_id IS NOT NULL AND u.member_id != '' AND r.role_name = 'captain'
+                """
+            ).fetchall()
+            captain_member_ids = {str(row["member_id"] or "") for row in rows if str(row["member_id"] or "")}
+    except sqlite3.Error:
+        captain_member_ids = set()
+
     payload = {
         "season": str(season),
         "batting": [bat(row, index + 1) for index, row in enumerate(batting)],
         "bowling": [bowl(row, index + 1) for index, row in enumerate(bowling)],
+        "fielding": [field(row, index + 1) for index, row in enumerate(fielding)],
+        "captain_member_ids": sorted(captain_member_ids),
         "season_rows": {str(row.get("member_id")): row for row in season_rows},
         "minimum_matches": _RANKINGS_MINIMUM_MATCHES,
     }
@@ -5092,9 +5240,21 @@ def _season_rankings(store: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/api/rankings")
-def rankings(request: Request, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+def rankings(
+    request: Request,
+    club_id: str = "",
+    year: str = "",
+    x_auth_token: str | None = Header(default=None),
+) -> dict[str, Any]:
     store = load_store()
     full = _season_rankings(store)
+    club = None
+    club_payload = None
+    clean_club_id = str(club_id or "").strip()
+    if clean_club_id:
+        club = next((item for item in store.get("clubs", []) or [] if str(item.get("id") or "") == clean_club_id), None)
+        if club:
+            club_payload = _club_season_rankings(store, club, str(year or full["season"]))
     member_id = ""
     token = _auth_token_from_request(request, x_auth_token)
     if token:
@@ -5118,11 +5278,55 @@ def rankings(request: Request, x_auth_token: str | None = Header(default=None)) 
                       "matches": int(own.get("matches") or 0), "runs": int(own.get("runs") or 0), "wickets": int(own.get("wickets") or 0),
                       "batting_average": float(own.get("batting_average") or 0), "wickets_per_match": 0.0,
                       "qualified": int(own.get("matches") or 0) >= full["minimum_matches"], "minimum_matches": full["minimum_matches"]}
-        return {"top": [{k: v for k, v in row.items() if k != "member_id" or row.get("is_me")} for row in shown],
+        return {"top": [dict(row) for row in shown],
                 "me": me, "ranked_players": len(rows)}
 
-    return {"season": full["season"], "minimum_matches": full["minimum_matches"], "signed_in": bool(member_id) or bool(token), "linked_player": bool(member_id),
-            "batting": top("batting"), "bowling": top("bowling")}
+    if club_payload:
+        season = str(year or full["season"])
+        club_top = {}
+        club_me_member_ids = set()
+        if member_id:
+            club_me_member_ids.add(member_id)
+
+        def club_top_payload(kind: str) -> dict[str, Any]:
+            rows = club_payload[kind]
+            shown = [
+                dict(row, is_me=bool(member_id) and str(row.get("member_id") or "") == member_id)
+                for row in rows[:10]
+            ]
+            mine = next((row for row in rows if str(row.get("member_id") or "") == member_id), None)
+            me = None
+            if member_id and mine is not None and mine["rank"] > 10:
+                me = dict(mine, is_me=True, qualified=True)
+            return {"top": shown, "me": me, "ranked_players": len(rows)}
+
+        club_top = {
+            "batting": club_top_payload("batting"),
+            "bowling": club_top_payload("bowling"),
+            "fielding": club_top_payload("fielding"),
+        }
+        return {
+            "season": season,
+            "minimum_matches": _RANKINGS_MINIMUM_MATCHES,
+            "signed_in": bool(member_id) or bool(token),
+            "linked_player": bool(member_id),
+            "club": club_payload["club"],
+            "batting": club_top["batting"],
+            "bowling": club_top["bowling"],
+            "fielding": club_top["fielding"],
+            "captain_member_ids": club_payload["captain_member_ids"],
+        }
+
+    return {
+        "season": full["season"],
+        "minimum_matches": full["minimum_matches"],
+        "signed_in": bool(member_id) or bool(token),
+        "linked_player": bool(member_id),
+        "batting": top("batting"),
+        "bowling": top("bowling"),
+        "fielding": top("fielding"),
+        "captain_member_ids": full["captain_member_ids"],
+    }
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -7907,6 +8111,74 @@ def public_player_profile(player_key: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Player not found.")
     member_id = str(member.get("id") or "")
 
+    def achievements() -> list[str]:
+        badges: list[str] = []
+        rankings = _season_rankings(store)
+        if rankings.get("batting"):
+            top_batter = rankings["batting"][0]
+            if str(top_batter.get("member_id") or "") == member_id:
+                badges.append("batter")
+        if rankings.get("bowling"):
+            top_bowler = rankings["bowling"][0]
+            if str(top_bowler.get("member_id") or "") == member_id:
+                badges.append("bowler")
+
+        season = str(rankings.get("season") or "")
+        catching_rows = [
+            row for row in store.get("member_year_stats", []) or []
+            if isinstance(row, dict)
+            and str(row.get("season_year") or "") == season
+        ]
+        if catching_rows:
+            top_catches = max((int(row.get("catches") or 0) for row in catching_rows), default=0)
+            own_catches = next(
+                (int(row.get("catches") or 0) for row in catching_rows if str(row.get("member_id") or "") == member_id),
+                0,
+            )
+            if top_catches > 0 and own_catches == top_catches:
+                badges.append("fielder")
+
+        for club_link in member.get("club_memberships", []) or []:
+            club_id = str(club_link.get("club_id") or "") if isinstance(club_link, dict) else ""
+            club = next((item for item in store.get("clubs", []) or [] if str(item.get("id") or "") == club_id), None)
+            if not club:
+                continue
+            club_rankings = _club_season_rankings(store, club, season)
+            if club_rankings["batting"] and str(club_rankings["batting"][0].get("member_id") or "") == member_id:
+                if "batter" not in badges:
+                    badges.append("batter")
+            if club_rankings["bowling"] and str(club_rankings["bowling"][0].get("member_id") or "") == member_id:
+                if "bowler" not in badges:
+                    badges.append("bowler")
+            if club_rankings["fielding"] and str(club_rankings["fielding"][0].get("member_id") or "") == member_id:
+                if "fielder" not in badges:
+                    badges.append("fielder")
+            if member_id in club_rankings["captain_member_ids"] and "captain" not in badges:
+                badges.append("captain")
+
+        ensure_auth_schema()
+        try:
+            with _auth_connection() as connection:
+                captain_rows = connection.execute(
+                    """
+                    SELECT u.member_id
+                    FROM app_users u
+                    WHERE u.member_id = ? AND u.role = 'captain'
+                    UNION
+                    SELECT u.member_id
+                    FROM app_user_club_roles r
+                    JOIN app_users u ON u.id = r.user_id
+                    WHERE u.member_id = ? AND r.role_name = 'captain'
+                    """,
+                    (member_id, member_id),
+                ).fetchall()
+            if captain_rows:
+                if "captain" not in badges:
+                    badges.append("captain")
+        except sqlite3.Error:
+            pass
+        return badges
+
     def rows(name: str) -> list[dict[str, Any]]:
         return [dict(row) for row in store.get(name, []) or [] if str(row.get("member_id") or "") == member_id]
 
@@ -7988,6 +8260,7 @@ def public_player_profile(player_key: str) -> dict[str, Any]:
             "clubs": bowling_clubs_out,
         },
         "fielding": _member_run_outs(store, member, club_names),
+        "achievements": achievements(),
         "read_only": True,
     }
 

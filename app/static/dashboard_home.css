@@ -218,6 +218,59 @@ body[data-dashboard-widget="overview"] .dashboard-hero-panel .template-title {
   color: #0f172a !important;
 }
 
+.dash-club-current-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.dash-form-year {
+  margin-right: 3px;
+  color: #64748b;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.dash-form-result {
+  display: inline-grid;
+  width: 23px;
+  height: 23px;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.dash-form-result.is-win {
+  background: #d62839;
+}
+
+.dash-form-result.is-loss {
+  background: #94a3b8;
+  color: #fff;
+}
+
+.dash-form-empty {
+  color: #94a3b8;
+  font-size: 0.78rem;
+}
+
+.preview-trophy {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  margin-right: 5px;
+  place-items: center;
+  border-radius: 50%;
+  background: #fef3c7;
+  box-shadow: 0 2px 6px rgba(180, 83, 9, 0.14);
+  vertical-align: middle;
+}
+
 body[data-dashboard-widget="overview"] .dashboard-hero-panel .template-club-pill {
   background: rgba(225, 29, 72, 0.07) !important;
   border: 1px solid rgba(225, 29, 72, 0.18) !important;

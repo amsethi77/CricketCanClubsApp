@@ -16,7 +16,10 @@
       .rankings-gap td { text-align: center; color: #8a94a6; padding: 2px; }
       .rankings-note { margin: 8px 0 0; color: #697586; font-size: 0.86rem; }
       .rank-player { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+      .rank-player-link { color: #1d4ed8; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+      .rank-player-link:hover { color: #1e3a8a; }
       .rank-avatar { display: inline-grid; place-items: center; flex: 0 0 30px; width: 30px; height: 30px; border-radius: 50%; background: #101b2d; color: #fff; font-size: 0.68rem; font-weight: 800; }
+      .rank-trophy { display: inline-grid; place-items: center; flex: 0 0 22px; width: 22px; height: 22px; border-radius: 50%; background: #fef3c7; color: #b45309; font-size: 0.9rem; box-shadow: 0 2px 6px rgba(180, 83, 9, 0.16); }
       .club-form { display: inline-flex; gap: 3px; }
       .club-form span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 0.68rem; font-weight: 800; }
       .club-form-win { color: #fff; background: #d62839; }
@@ -41,8 +44,9 @@
             <button type="button" class="cc-share" data-share>🔗 Share</button>
           </div>
           <div class="summary-grid fixtures-summary-grid">
-            <article class="summary-card stat-card"><span>Batting</span><strong id="rankingsBattingCount">--</strong></article>
-            <article class="summary-card stat-card"><span>Bowling</span><strong id="rankingsBowlingCount">--</strong></article>
+            <article class="summary-card stat-card"><span>🏏 Batting</span><strong id="rankingsBattingCount">--</strong></article>
+            <article class="summary-card stat-card"><span>🔴 Bowling</span><strong id="rankingsBowlingCount">--</strong></article>
+            <article class="summary-card stat-card"><span>🧢 Fielding</span><strong id="rankingsFieldingCount">--</strong></article>
             <article class="summary-card stat-card"><span>Clubs</span><strong id="rankingsClubCount">--</strong></article>
             <article class="summary-card stat-card"><span>Season</span><strong id="rankingsSeason">--</strong></article>
           </div>
@@ -53,15 +57,11 @@
         <div class="stack-card">
           <div class="panel-head compact-head">
             <div>
-              <p class="section-kicker">Batting</p>
+              <p class="section-kicker">🏏 Batting</p>
               <h2>Top batsmen</h2>
             </div>
           </div>
           <div id="rankingsBatting" class="rankings-table-wrap"></div>
-          <section class="rankings-chart-panel" aria-labelledby="rankingsChartTitle" hidden>
-            <h3 id="rankingsChartTitle">Runs by player</h3>
-            <div id="rankingsBattingChart" role="img" aria-label="Bar chart showing total runs by player" hidden></div>
-          </section>
         </div>
       </section>
 
@@ -69,11 +69,23 @@
         <div class="stack-card">
           <div class="panel-head compact-head">
             <div>
-              <p class="section-kicker">Bowling</p>
+              <p class="section-kicker">🔴 Bowling</p>
               <h2>Top bowlers</h2>
             </div>
           </div>
           <div id="rankingsBowling" class="rankings-table-wrap"></div>
+        </div>
+      </section>
+
+      <section class="panel onboarding-panel fixtures-list-panel">
+        <div class="stack-card">
+          <div class="panel-head compact-head">
+            <div>
+              <p class="section-kicker">🧢 Fielding</p>
+              <h2>Top fielders</h2>
+            </div>
+          </div>
+          <div id="rankingsFielding" class="rankings-table-wrap"></div>
         </div>
       </section>
 
@@ -91,7 +103,6 @@
     </main>
     <script src="/assets/public_header.js?v=20261127a"></script>
     <script src="/assets/share.js?v=20261129a"></script>
-    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
-    <script src="/assets/rankings.js?v=20261201qual"></script>
+    <script src="/assets/rankings.js?v=20261203performanceicons"></script>
   </body>
 </html>
