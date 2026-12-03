@@ -553,9 +553,19 @@ function renderClubs() {
       if (!data) return;
       authData = data;
       // Nov 4 2026 (Amit): "My clubs" = every club you belong to / played for (Heartlake + Coca Cola + Amit CC),
-      // not only the current one; a superadmin's search also finds every other club.
+      // not only the current one. Club admins and captains see only managed clubs, never other club cards.
+      // Superadmins retain full club-directory search.
       authData.allClubs = authData.clubs || [];
-      if (Array.isArray(authData.my_clubs) && authData.my_clubs.length) authData.clubs = authData.my_clubs;
+      const role = String(authData?.user?.effective_role || authData?.user?.role || "").trim();
+      if (role === "club_admin" || role === "captain") {
+        const managedIds = new Set((authData?.user?.managed_club_ids || []).map(String));
+        authData.clubs = (authData.allClubs || []).filter((club) => managedIds.has(String(club.id || club.club_id || "")));
+        if (!authData.clubs.length && Array.isArray(authData.my_clubs)) {
+          authData.clubs = authData.my_clubs.filter((club) => managedIds.has(String(club.id || club.club_id || "")));
+        }
+      } else if (Array.isArray(authData.my_clubs) && authData.my_clubs.length) {
+        authData.clubs = authData.my_clubs;
+      }
       const nextAuthSignature = [
         authData?.user?.member_id || "",
         authData?.user?.viewer_member_name || "",

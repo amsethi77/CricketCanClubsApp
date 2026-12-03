@@ -1205,7 +1205,7 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
           </main>
         </div>
         <script src="/assets/multipage.js?v=20261201tableguard"></script>
-        <script src="/assets/clubs.js?v=20261123a"></script>
+        <script src="/assets/clubs.js?v=20261203clubscope"></script>
       </body>
     </html>
     """
@@ -2804,6 +2804,10 @@ def _auth_user_payload(user_row: sqlite3.Row, current_club_id: str = "") -> dict
     member_full_name = ""
     current_club_name = ""
     store = _safe_load_store_for_auth("auth.user_payload")
+    try:
+        managed_club_ids = _managed_club_ids(user_row, store)
+    except Exception:
+        managed_club_ids = []
     member = _member_for_user(store, user_row)
     if member:
         member_name = str(member.get("name") or "").strip()
@@ -2834,6 +2838,7 @@ def _auth_user_payload(user_row: sqlite3.Row, current_club_id: str = "") -> dict
         "primary_club_id": user_row["primary_club_id"] or "",
         "current_club_id": current_club_id or user_row["primary_club_id"] or "",
         "current_club_name": current_club_name,
+        "managed_club_ids": managed_club_ids if managed_club_ids is not None else [],
         **_plan_payload_fields(user_row, current_club_id),
     }
 
@@ -2900,6 +2905,16 @@ def _visible_club_choices_for_user(
     current_club_id: str = "",
     all_for_superadmin: bool = True,
 ) -> list[dict[str, str]]:
+    effective_role = _effective_role_name(user_row, current_club_id)
+    if effective_role in {"club_admin", "captain"}:
+        managed = _managed_club_ids(user_row, store)
+        managed_ids = set(managed or [])
+        if managed_ids:
+            return [
+                dict(item)
+                for item in _sorted_club_choices(store, current_club_id, include_disabled=True)
+                if str(item.get("id") or "").strip() in managed_ids
+            ]
     linked_ids: list[str] = []
 
     def add(value: Any) -> None:
@@ -8488,7 +8503,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/scorecards.css?v=20261117s" />
         <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202bulkremove" />
-        <link rel="stylesheet" href="/assets/admin_center.css?v=20261203admonthly" />
+        <link rel="stylesheet" href="/assets/admin_center.css?v=20261203clubscope" />
         <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
       </head>
       <body class="acx-page">
@@ -8738,10 +8753,10 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <script src="/assets/multipage.js?v=20261201tableguard"></script>
         <script src="/assets/scorecard_view.js?v=20261120a"></script>
         <script src="/assets/scorecard.js?v=20261123a"></script>
-        <script src="/assets/admin_center.js?v=20261203admonthly"></script>
+        <script src="/assets/admin_center.js?v=20261203clubscope"></script>
         <script src="/assets/admin_whatsapp.js?v=20261117b"></script>
         <script src="/assets/admin_reread.js?v=20261024a"></script>
-        <script src="/assets/admin_clubs.js?v=20261202remove"></script>
+        <script src="/assets/admin_clubs.js?v=20261203clubscope"></script>
         <script src="/assets/admin_photos.js?v=20261119b"></script>
       </body>
     </html>
@@ -8768,7 +8783,7 @@ def _club_admin_center_html() -> HTMLResponse:
     <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
     <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202bulkremove" />
-    <link rel="stylesheet" href="/assets/admin_center.css?v=20261203admonthly" />
+    <link rel="stylesheet" href="/assets/admin_center.css?v=20261203clubscope" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
   <body class="acx-page">
@@ -8788,7 +8803,7 @@ def _club_admin_center_html() -> HTMLResponse:
       </section>
     </div>
     <script src="/assets/multipage.js?v=20261201tableguard"></script>
-    <script src="/assets/admin_clubs.js?v=20261202remove"></script>
+    <script src="/assets/admin_clubs.js?v=20261203clubscope"></script>
   </body>
 </html>"""
     return HTMLResponse(body, headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"})
@@ -13668,11 +13683,32 @@ def _club_admin_user_ids(club_id: str) -> set[int]:
     return {int(row["user_id"]) for row in rows}
 
 
+def _club_leader_user_ids(club_id: str) -> set[int]:
+    """Club Admin and Captain accounts assigned to this club."""
+    with _auth_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT id AS user_id FROM app_users
+            WHERE primary_club_id = ? AND role IN ('club_admin', 'captain')
+            UNION
+            SELECT user_id FROM app_user_club_roles
+            WHERE club_id = ? AND role_name IN ('club_admin', 'captain')
+            """,
+            (club_id, club_id),
+        ).fetchall()
+    return {int(row["user_id"]) for row in rows}
+
+
 def _managed_club_ids(user_row: sqlite3.Row, store: dict[str, Any]) -> list[str] | None:
-    """None = every club (superadmin); otherwise the ids of the clubs this user is a club admin of."""
+    """None = every club (superadmin); otherwise club ids this Club Admin or Captain manages."""
     if str(user_row["role"] or "").strip() == "superadmin":
         return None
-    return [str(club.get("id") or "") for club in store.get("clubs", []) or [] if _can_edit_club(user_row, str(club.get("id") or ""))]
+    user_id = int(user_row["id"])
+    return [
+        str(club.get("id") or "")
+        for club in store.get("clubs", []) or []
+        if user_id in _club_leader_user_ids(str(club.get("id") or ""))
+    ]
 
 
 def _club_member_ids(store: dict[str, Any], club: dict[str, Any]) -> set[str]:
@@ -13693,6 +13729,7 @@ def _club_match_count(store: dict[str, Any], club: dict[str, Any]) -> int:
 
 def _club_row(store: dict[str, Any], club: dict[str, Any]) -> dict[str, Any]:
     club_id = str(club.get("id") or "")
+    leaders = _club_leader_user_ids(club_id)
     return {
         "id": club_id,
         "name": club.get("name") or "",
@@ -13703,6 +13740,10 @@ def _club_row(store: dict[str, Any], club: dict[str, Any]) -> dict[str, Any]:
         "players": len(_club_member_ids(store, club)),
         "matches": _club_match_count(store, club),
         "admins": len(_club_admin_user_ids(club_id)),
+        "captains": len(leaders - _club_admin_user_ids(club_id)),
+        "leaders": len(leaders),
+        "has_admin_or_captain": bool(leaders),
+        "has_no_admin_or_captain": not bool(leaders),
         "disabled": bool(club.get("disabled")),
     }
 
@@ -13715,10 +13756,20 @@ def club_management(x_auth_token: str | None = Header(default=None)) -> dict[str
     if managed is not None and not managed:
         raise HTTPException(status_code=403, detail="Only club admins and the superadmin can manage clubs.")
     clubs = sorted((club for club in store.get("clubs", []) or [] if isinstance(club, dict)), key=lambda c: normalize_name(str(c.get("name") or "")))
+    club_rows = [_club_row(store, club) for club in clubs]
+    if managed is None:
+        merge_candidates = club_rows
+    else:
+        managed_set = set(managed)
+        merge_candidates = [
+            row for row in club_rows
+            if row["id"] not in managed_set and row["has_no_admin_or_captain"]
+        ]
     return {
         "is_superadmin": managed is None,
         "managed_club_ids": managed if managed is not None else [str(c.get("id") or "") for c in clubs],
-        "clubs": [_club_row(store, club) for club in clubs],
+        "clubs": [row for row in club_rows if managed is None or row["id"] in set(managed)],
+        "merge_candidates": merge_candidates,
     }
 
 
@@ -14314,11 +14365,26 @@ def captain_stats(club_id: str = "", year: str = "", x_auth_token: str | None = 
 def _merge_permission(user_row: sqlite3.Row, source_id: str, target_id: str) -> None:
     if str(user_row["role"] or "").strip() == "superadmin":
         return
-    if not _can_edit_club(user_row, target_id):
-        raise HTTPException(status_code=403, detail="You can only merge a club into a club you are an admin of.")
-    other_admins = _club_admin_user_ids(source_id) - {int(user_row["id"])}
-    if other_admins and not _can_edit_club(user_row, source_id):
-        raise HTTPException(status_code=403, detail="That club has its own club admin. Ask the superadmin (or that club's admin) to merge it.")
+    user_id = int(user_row["id"])
+    source_leaders = _club_leader_user_ids(source_id)
+    target_leaders = _club_leader_user_ids(target_id)
+    if source_leaders and target_leaders:
+        raise HTTPException(
+            status_code=403,
+            detail="Both clubs have an associated Club Admin or Captain. This merge must follow the existing authorization or approval process.",
+        )
+    administered_club_id = source_id if source_leaders else (target_id if target_leaders else "")
+    if not administered_club_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Each club has no Club Admin or Captain assigned. Only the superadmin can merge both unadministered clubs.",
+        )
+    administered_leaders = _club_leader_user_ids(administered_club_id)
+    if user_id not in administered_leaders:
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have Club Admin or Captain privileges in the club that has an associated administrator.",
+        )
 
 
 def _merge_pair(store: dict[str, Any], source_id: str, target_id: str) -> tuple[dict[str, Any], dict[str, Any]]:

@@ -14,7 +14,7 @@
   const headers = { "X-Auth-Token": token, Accept: "application/json" };
   const esc = (value) =>
     String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
-  let data = { clubs: [], managed_club_ids: [], is_superadmin: false };
+  let data = { clubs: [], merge_candidates: [], managed_club_ids: [], is_superadmin: false };
   let query = "";
 
   async function api(url, options = {}) {
@@ -34,7 +34,7 @@
 
   function render() {
     const mine = data.clubs.filter((club) => managed(club.id));
-    const ordered = data.is_superadmin ? data.clubs : [...mine, ...data.clubs.filter((club) => !managed(club.id))];
+    const ordered = data.is_superadmin ? data.clubs : mine;
     const shown = ordered.filter((club) => {
       if (!query) return true;
       const text = [club.name, club.short_name, club.city, club.country, ...(club.aliases || [])].join(" ").toLowerCase();
@@ -56,9 +56,9 @@
         </section>
         <section class="acm-card acm-merge" id="acmMerge">
           <header class="acm-card-head"><div><p class="acm-kicker">Merge clubs</p><h2>Join a duplicate club into ${data.is_superadmin ? "another" : "yours"}</h2></div></header>
-          <p class="acm-help">Both clubs become one. Every player keeps all his matches and stats, now under one club. You choose which name stays; the other name becomes an alias, so old scorecards and links still find the club.</p>
+          <p class="acm-help">A merge is allowed only when at least one of the two clubs has no Club Admin or Captain assigned. Every player keeps all his matches and stats, now under one club. You choose which name stays; the other name becomes an alias, so old scorecards and links still find the club.</p>
           <div class="acm-merge-pick">
-            <label>Club to merge away<select id="acmSource">${clubOptions(data.clubs, "", "Pick a club from the list")}</select></label>
+            <label>Club to merge away<select id="acmSource">${clubOptions(data.is_superadmin ? data.clubs : [...mine, ...(data.merge_candidates || [])], "", "Pick a club from the list")}</select></label>
             <span class="acm-arrow" aria-hidden="true">→</span>
             <label>Merge into${data.is_superadmin || mine.length > 1 ? `<select id="acmTarget">${clubOptions(data.is_superadmin ? data.clubs : mine, mine.length === 1 ? mine[0].id : "", "Pick the club that stays")}</select>` : `<select id="acmTarget">${clubOptions(mine, mine[0]?.id || "", "Your club")}</select>`}</label>
           </div>
