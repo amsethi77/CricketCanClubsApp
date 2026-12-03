@@ -307,6 +307,157 @@ body.acx-page .page-shell .admin-section .empty-state {
   border-radius: 12px;
 }
 
+/* RBAC responsibility matrix */
+.rbac-matrix-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--acx-line);
+  border-radius: 14px;
+  background: #fff;
+}
+
+body.acx-page .page-shell .rbac-matrix {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+body.acx-page .page-shell .rbac-matrix th,
+body.acx-page .page-shell .rbac-matrix td {
+  border-bottom: 1px solid var(--acx-line);
+  vertical-align: middle;
+  text-align: center;
+}
+
+body.acx-page .page-shell .rbac-matrix tr:last-child th,
+body.acx-page .page-shell .rbac-matrix tr:last-child td {
+  border-bottom: 0;
+}
+
+body.acx-page .page-shell .rbac-matrix thead th {
+  height: 68px;
+  padding: 10px 8px;
+  background: #f4f7fb;
+  color: var(--acx-ink);
+  font-size: 0.82rem;
+}
+
+body.acx-page .page-shell .rbac-matrix thead th:first-child,
+body.acx-page .page-shell .rbac-matrix tbody th {
+  width: 34%;
+  text-align: left;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+body.acx-page .page-shell .rbac-matrix thead th strong,
+body.acx-page .page-shell .rbac-matrix thead th small {
+  display: block;
+}
+
+body.acx-page .page-shell .rbac-matrix thead th small {
+  margin-top: 3px;
+  color: var(--acx-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+body.acx-page .page-shell .rbac-matrix tbody th {
+  height: 62px;
+  background: #fff;
+}
+
+body.acx-page .page-shell .rbac-matrix tbody th b,
+body.acx-page .page-shell .rbac-matrix tbody th small {
+  display: block;
+}
+
+body.acx-page .page-shell .rbac-matrix tbody th b {
+  color: var(--acx-ink);
+  font-size: 0.88rem;
+}
+
+body.acx-page .page-shell .rbac-matrix tbody th small {
+  margin-top: 3px;
+  color: var(--acx-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  text-transform: capitalize;
+}
+
+body.acx-page .page-shell .rbac-matrix td {
+  height: 62px;
+  background: #fff;
+  border-left: 1px solid #edf1f7;
+}
+
+.rbac-check {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.rbac-check input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rbac-check span {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid #9daac0;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.rbac-check input:checked + span {
+  border-color: var(--acx-blue);
+  background: var(--acx-blue);
+}
+
+.rbac-check input:checked + span::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.rbac-check input:disabled + span {
+  border-color: #7b8ba5;
+  background: #dfe7f3;
+  cursor: not-allowed;
+}
+
+.rbac-check input:disabled:checked + span {
+  border-color: #5978a8;
+  background: #5978a8;
+}
+
+@media (max-width: 640px) {
+  body.acx-page .page-shell .rbac-matrix {
+    min-width: 560px;
+  }
+
+  body.acx-page .page-shell .rbac-matrix thead th:first-child,
+  body.acx-page .page-shell .rbac-matrix tbody th {
+    width: 170px;
+  }
+}
+
 @media (max-width: 640px) {
   body.acx-page .page-shell .acx-hero {
     padding: 16px;

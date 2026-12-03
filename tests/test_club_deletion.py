@@ -260,6 +260,83 @@ class ClubDeletionTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_role_permission_sync_preserves_custom_role_permissions(self) -> None:
+        connection = sqlite3.connect(":memory:")
+        try:
+            connection.executescript(
+                """
+                CREATE TABLE app_role_permissions (
+                    role_name TEXT NOT NULL,
+                    permission TEXT NOT NULL,
+                    description TEXT,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (role_name, permission)
+                );
+                INSERT INTO app_role_permissions VALUES ('captain', 'custom_captain_right', 'Custom captain right', '2026-12-03');
+                """
+            )
+            main._sync_role_permissions(connection)
+            custom = connection.execute(
+                "SELECT COUNT(*) FROM app_role_permissions WHERE role_name='captain' AND permission='custom_captain_right'"
+            ).fetchone()[0]
+            defaults = connection.execute(
+                "SELECT COUNT(*) FROM app_role_permissions WHERE role_name='captain'"
+            ).fetchone()[0]
+            self.assertEqual(custom, 1)
+            self.assertGreater(defaults, 1)
+        finally:
+            connection.close()
+
+    def test_role_permission_update_persists_for_editable_role(self) -> None:
+        connection = sqlite3.connect(":memory:")
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.executescript(
+                """
+                CREATE TABLE app_roles (
+                    role_name TEXT PRIMARY KEY,
+                    display_name TEXT NOT NULL,
+                    description TEXT,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE app_role_permissions (
+                    role_name TEXT NOT NULL,
+                    permission TEXT NOT NULL,
+                    description TEXT,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (role_name, permission)
+                );
+                INSERT INTO app_roles VALUES ('captain', 'Captain', 'Default captain role', '2026-12-03');
+                INSERT INTO app_roles VALUES ('club_admin', 'Club admin', 'Default club admin role', '2026-12-03');
+                INSERT INTO app_roles VALUES ('player', 'Player', 'Default player role', '2026-12-03');
+                INSERT INTO app_roles VALUES ('superadmin', 'Superadmin', 'Fixed superadmin role', '2026-12-03');
+                """
+            )
+            request = main.RolePermissionsUpdateRequest(
+                permissions=["score_matches", "manage_players"]
+            )
+            with (
+                patch.object(main, "_require_superadmin", return_value=(None, "")),
+                patch.object(main, "ensure_auth_schema"),
+                patch.object(main, "_auth_connection", return_value=connection),
+                patch.object(main, "_audit_event"),
+            ):
+                result = main.update_role_permissions(
+                    request,
+                    role_name="captain",
+                    x_auth_token="superadmin-token",
+                )
+            stored = {
+                str(row["permission"])
+                for row in connection.execute(
+                    "SELECT permission FROM app_role_permissions WHERE role_name='captain'"
+                ).fetchall()
+            }
+            self.assertEqual(stored, {"score_matches", "manage_players"})
+            self.assertIn("captain", result["role"]["role_name"])
+        finally:
+            connection.close()
+
 
 if __name__ == "__main__":
     unittest.main()

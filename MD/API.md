@@ -132,11 +132,13 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/admin/whatsapp` | Admin Whatsapp Status |
 | POST | `/api/admin/whatsapp/test` | Send one WhatsApp now to check the setup: Meta's ready-made "hello_world" (works as soon as the token and number |
 
-### Admin: other (5)
+### Admin: other (7)
 
 | Method | Path | What it does |
 | --- | --- | --- |
 | GET | `/api/admin/audit-log` | Admin Audit Log |
+| GET | `/api/admin/roles/permissions` | Admin Role Permissions |
+| PUT | `/api/admin/roles/permissions` | Update Role Permissions |
 | GET | `/api/admin/subscriptions` | Admin Subscriptions |
 | POST | `/api/admin/subscriptions/set` | Admin Set Subscription |
 | GET | `/api/admin/traffic` | Admin Traffic |
@@ -333,4 +335,4 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/tour` | Tour Status |
 | POST | `/api/tour/seen` | Tour Seen |
 
-186 APIs.
+188 APIs.

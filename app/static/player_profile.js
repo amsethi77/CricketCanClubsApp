@@ -10,6 +10,9 @@ const matchHistory = document.getElementById("playerMatchHistory");
 const genderSelect = document.getElementById("profileGender");
 
 let payload = null;
+const profileParams = new URLSearchParams(window.location.search);
+const targetClubId = profileParams.get("club_id") || "";
+const targetMemberId = profileParams.get("member_id") || "";
 
 function debug(...args) {
   if (typeof console !== "undefined" && console.debug) {
@@ -18,7 +21,7 @@ function debug(...args) {
 }
 
 function setStatus(message, tone = "info") {
-  const show = Boolean(message) && (tone === "error" || tone === "warning");
+  const show = Boolean(message);
   statusBanner.hidden = !show;
   statusBanner.textContent = show ? message : "";
   statusBanner.className = `status-banner ${tone}`;
@@ -183,7 +186,9 @@ async function loadProfile(auth = null) {
   summary.hidden = false;
   if (!auth) return;
   try {
-    payload = await getJson("/api/player/summary", true);
+    payload = targetClubId && targetMemberId
+      ? await getJson(`/api/admin/clubs/${encodeURIComponent(targetClubId)}/people/members/${encodeURIComponent(targetMemberId)}/profile`, true)
+      : await getJson("/api/player/summary", true);
     fillForm();
     debug("Player profile loaded.", {
       clubId: payload.club?.id || "",
@@ -204,7 +209,28 @@ form.addEventListener("submit", async (event) => {
       player: document.getElementById("profileFullName").value.trim(),
       clubId: payload?.club?.id || "",
     });
-    payload = await postJson(
+    payload = targetClubId && targetMemberId
+      ? await postJson(
+        `/api/admin/clubs/${encodeURIComponent(targetClubId)}/people/members/${encodeURIComponent(targetMemberId)}/profile`,
+        {
+          name: document.getElementById("profileFullName").value.trim(),
+          full_name: document.getElementById("profileFullName").value.trim(),
+          gender: genderSelect.value,
+          date_of_birth: document.getElementById("profileDateOfBirth").value || "",
+          city: (document.getElementById("profileCity")?.value || "").trim(),
+          country: (document.getElementById("profileCountry")?.value || "").trim(),
+          phone: document.getElementById("profilePhone").value.trim(),
+          email: document.getElementById("profileEmail").value.trim(),
+          role: document.getElementById("profileRole").value.trim(),
+          batting_style: document.getElementById("profileBattingStyle").value.trim(),
+          bowling_style: document.getElementById("profileBowlingStyle").value.trim(),
+          aliases: document.getElementById("profileAliases").value.trim(),
+          team_memberships: document.getElementById("profileTeams").value.trim(),
+          notes: document.getElementById("profileNotes").value.trim(),
+        },
+        true
+      )
+      : await postJson(
       "/api/player/profile",
       {
         full_name: document.getElementById("profileFullName").value.trim(),
@@ -251,6 +277,10 @@ requireAuth()
 (function nameMatches() {
   const box = document.getElementById("playerNameMatches");
   if (!box) return;
+  if (new URLSearchParams(window.location.search).get("member_id")) {
+    box.hidden = true;
+    return;
+  }
   const list = box.querySelector("[data-name-list]");
   const msg = box.querySelector("[data-name-msg]");
   const token = () => {

@@ -1457,6 +1457,127 @@
   color: #0f172a;
 }
 
+/* Player profile summary (Amit, Dec 3 2026) */
+.pm-profile .pp-page-label {
+  color: #64748b;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pm-profile .pp-summary-card,
+.pm-profile .pp-info-card {
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+  padding: 18px 20px;
+}
+
+.pm-profile .pp-summary-card .pm-title {
+  margin: 0 0 6px;
+  color: #0f172a;
+  font-size: clamp(1.55rem, 4vw, 2.25rem);
+  line-height: 1.12;
+}
+
+.pm-profile .pp-role-line {
+  margin: 0 0 12px;
+  color: #475569;
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.pm-profile .pp-introduction {
+  max-width: 78ch;
+  margin: 0;
+  color: #334155;
+  line-height: 1.65;
+}
+
+.pm-profile .pp-info-card h2 {
+  margin: 0 0 12px;
+  color: #0f172a;
+  font-size: 1.05rem;
+}
+
+.pm-profile .pp-info-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 18px;
+  margin: 0;
+}
+
+.pm-profile .pp-info-list > div {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.35fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+  padding: 7px 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.pm-profile .pp-info-list dt {
+  color: #64748b;
+  font-weight: 700;
+}
+
+.pm-profile .pp-info-list dd {
+  min-width: 0;
+  margin: 0;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+.pm-profile .pp-milestones .pp-info-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.pm-profile .pp-milestones .pp-info-list > div {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 24px minmax(44px, auto);
+  gap: 4px;
+  min-height: 44px;
+  align-content: start;
+  align-self: stretch;
+  padding: 8px 12px;
+  border: 1px solid #edf2f7;
+  border-radius: 10px;
+  background: #fafcff;
+}
+
+.pm-profile .pp-milestones .pp-info-list dt {
+  line-height: 24px;
+}
+
+.pm-profile .pp-milestones .pp-info-list dd {
+  align-self: start;
+  line-height: 1.45;
+}
+
+@media (max-width: 640px) {
+  .pm-profile .pp-summary-card,
+  .pm-profile .pp-info-card {
+    padding: 14px;
+  }
+
+  .pm-profile .pp-info-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pm-profile .pp-info-list > div {
+    grid-template-columns: 120px minmax(0, 1fr);
+  }
+
+  .pm-profile .pp-milestones .pp-info-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
 @media (max-width: 420px) {
   .pm-stat-grid {
     grid-template-columns: 1fr;

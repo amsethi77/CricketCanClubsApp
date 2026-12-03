@@ -238,10 +238,104 @@ function bootstrapAdminCenter() {
 
 function setStatus(message, tone = "info") {
   if (!statusBanner) return;
-  const show = Boolean(message) && (tone === "error" || tone === "warning");
+  const show = Boolean(message);
   statusBanner.hidden = !show;
   statusBanner.textContent = show ? message : "";
   statusBanner.className = `status-banner ${tone}`;
+}
+
+function renderRolePermissions(data = null) {
+  const box = document.getElementById("adminRolePermissions");
+  if (!box) return;
+  const saveButton = document.getElementById("adminRolePermissionsSave");
+  if (!data) {
+    box.innerHTML = `<p class="empty-state">Loading role permissions...</p>`;
+    return;
+  }
+  const catalog = Array.isArray(data.catalog) ? data.catalog : [];
+  const superadmin = data.superadmin || { role_name: "superadmin", display_name: "Superadmin", permissions: [] };
+  const roles = Array.isArray(data.roles) ? data.roles : [];
+  const canEdit = data.editable === true;
+  if (saveButton) saveButton.disabled = !canEdit;
+  const superadminPermissions = catalog.map((item) => item.permission);
+  const roleColumns = [
+    { role_name: "superadmin", display_name: "Superadmin", permissions: superadminPermissions, fixed: true },
+    ...roles.map((role) => ({ ...role, fixed: !canEdit })),
+  ];
+  box.innerHTML = `
+    <div class="rbac-matrix-wrap">
+      <table class="rbac-matrix">
+        <thead>
+          <tr>
+            <th scope="col">Responsibility</th>
+            ${roleColumns.map((role) => `
+              <th scope="col">
+                <strong>${escapeHtml(role.role_name === "club_admin" ? "Club admin" : role.role_name === "captain" ? "Captain" : role.role_name === "player" ? "Player" : role.display_name || role.role_name)}</strong>
+                ${role.fixed ? `<small>Fixed</small>` : `<small>Editable</small>`}
+              </th>`).join("")}
+          </tr>
+        </thead>
+        <tbody>
+          ${catalog.map((item) => `
+            <tr>
+              <th scope="row">
+                <b>${escapeHtml(item.description)}</b>
+                <small>${escapeHtml(item.permission.replace(/_/g, " "))}</small>
+              </th>
+              ${roleColumns.map((role) => {
+                const checked = role.fixed || (role.permissions || []).includes(item.permission);
+                return `
+                  <td data-role-permissions="${escapeHtml(role.role_name)}" data-role-fixed="${role.fixed ? "1" : "0"}">
+                    <label class="rbac-check" title="${escapeHtml(item.description)}">
+                      <input type="checkbox" value="${escapeHtml(item.permission)}" ${checked ? "checked" : ""} ${role.fixed ? "disabled" : ""} aria-label="${escapeHtml(role.display_name || role.role_name)}: ${escapeHtml(item.description)}" />
+                      <span aria-hidden="true"></span>
+                    </label>
+                  </td>`;
+              }).join("")}
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+async function loadRolePermissions() {
+  const box = document.getElementById("adminRolePermissions");
+  if (!box) return;
+  try {
+    const data = await getJson("/api/admin/roles/permissions", true);
+    renderRolePermissions(data);
+  } catch (error) {
+    box.innerHTML = `<p class="empty-state">${escapeHtml(error.message || "Roles could not be loaded.")}</p>`;
+  }
+}
+
+async function saveRolePermissions() {
+  const cells = [...document.querySelectorAll("[data-role-permissions]")];
+  const editableNames = [...new Set(cells
+    .filter((cell) => cell.dataset.rolePermissions !== "superadmin" && cell.dataset.roleFixed !== "1")
+    .map((cell) => cell.dataset.rolePermissions))];
+  const saveButton = document.getElementById("adminRolePermissionsSave");
+  let saved = 0;
+  if (saveButton) {
+    saveButton.disabled = true;
+    saveButton.textContent = "Saving...";
+  }
+  setStatus("Saving RBAC - Permissions...", "warning");
+  try {
+    for (const roleName of editableNames) {
+      const permissions = [...document.querySelectorAll(`[data-role-permissions="${roleName}"] input[type="checkbox"]:checked`)]
+        .map((input) => input.value);
+      await putJson(`/api/admin/roles/permissions?role_name=${encodeURIComponent(roleName)}`, { permissions }, true);
+      saved += 1;
+    }
+    await refreshAll();
+    setStatus(saved ? "RBAC - Permissions saved successfully." : "No editable roles to save.", saved ? "success" : "warning");
+  } finally {
+    if (saveButton) {
+      saveButton.disabled = false;
+      saveButton.textContent = "Save role permissions";
+    }
+  }
 }
 
 function renderRoleBadge() {
@@ -1493,6 +1587,7 @@ async function refreshAll() {
   adminDebug("Refreshing Admin Center.");
   auth = await getJson("/api/auth/me", true);
   renderRoleBadge();
+  await loadRolePermissions();
   await Promise.allSettled([loadNameClaims(), loadNameMatches(), loadMergeRequests()]);
   const targetClubId = clubId() || auth?.user?.current_club_id || auth?.user?.primary_club_id || "";
   const queue = await loadReviewQueue();
@@ -1521,6 +1616,11 @@ function bindAdminCenterHandlers() {
     const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (current + (event.key === "ArrowRight" ? 1 : buttons.length - 1)) % buttons.length;
     buttons[next]?.focus();
     buttons[next]?.click();
+  });
+  document.getElementById("adminRolePermissionsSave")?.addEventListener("click", () => {
+    saveRolePermissions().catch((error) => {
+      setStatus(error.message || "Could not save role permissions.", "error");
+    });
   });
   activateAdminSection(window.location.hash.slice(1) || "club-maintenance", false);
 

@@ -82,9 +82,8 @@
     return `<div class="pm-subhead"><h2>Recent matches</h2></div><div class="pm-table-wrap"><table class="pm-table pm-combined"><thead>${band}${head}</thead><tbody>${lines}</tbody></table></div>`;
   }
 
-  // Nov 26 2026 (Dhruvika: "There was edit player profile by club admin or superadmin but I can't find it
-  // anymore"): a club admin of one of his clubs (or the superadmin) gets "✏️ Edit player" -> Admin Center -> People &
-  // roles with this player's form open.
+  // Edit player opens the profile editor. The logged-in player edits his own profile; club admins and
+  // superadmins may open another member's profile from a public player page.
   function showEditButton(player) {
     let token = "";
     try {
@@ -98,10 +97,68 @@
       .then((access) => {
         const slot = head.querySelector("[data-pp-edit]");
         if (!access || !access.can_edit || !slot) return;
+        const editUrl = access.is_self
+          ? "/profile"
+          : `/profile?club_id=${encodeURIComponent(access.clubs[0]?.id || "")}&member_id=${encodeURIComponent(access.member_id)}`;
         const club = access.clubs[0];
-        slot.innerHTML = `<a class="pm-share pp-edit-btn" href="/admin-center?people=${encodeURIComponent(club.id)}&edit=${encodeURIComponent(access.member_id)}#clubs">✏️ Edit player</a>${access.clubs.length > 1 ? ` <small>(${esc(club.name)})</small>` : ""}`;
+        slot.innerHTML = `<a class="pm-share pp-edit-btn" href="${esc(editUrl)}">✏️ Edit player</a>${access.is_self || access.clubs.length <= 1 ? "" : ` <small>(${esc(club.name)})</small>`}`;
       })
       .catch(() => null);
+  }
+
+  function matchMilestone(match) {
+    if (!match) return "Match data not available";
+    const date = esc(match.date_label || match.date || "");
+    const title = esc(match.title || "");
+    return [date, title].filter(Boolean).join(" · ");
+  }
+
+  function profileSummary(p, debut, lastMatch) {
+    const displayName = p.full_name && p.full_name !== p.name ? p.full_name : p.name || "This player";
+    const location = [p.city, p.country].filter(Boolean).join(", ");
+    const roleLine = [p.role, p.batting_style, p.bowling_style]
+      .filter(Boolean)
+      .map((value) => esc(value))
+      .join(" | ");
+    const clubs = (p.clubs || []).filter(Boolean);
+    const aliases = (p.aliases || []).filter(Boolean);
+    const experience = Number(dataSummaryMatches(p)) >= 25 ? "an experienced " : "a ";
+    const introduction = [
+      `${esc(displayName)} is ${experience}cricketer`,
+      location ? `based in ${esc(location)}` : "",
+    ].filter(Boolean).join(" ");
+    const clubSentence = clubs.length
+      ? ` Across his club career, he has represented ${clubs.map((club) => `<b>${esc(club)}</b>`).join(", ")}.`
+      : "";
+
+    return `
+      <article class="pp-info-card">
+        <h2>Player Information</h2>
+        ${roleLine ? `<p class="pp-role-line">${roleLine}</p>` : ""}
+        <p class="pp-introduction">${introduction}.<br />His cricketing journey reflects involvement in club cricket, contributing with the bat and ball.${clubSentence}</p>
+        <dl class="pp-info-list">
+          <div><dt>Player Name</dt><dd>${esc(displayName)}</dd></div>
+          <div><dt>Also Known As</dt><dd>${aliases.length ? aliases.map(esc).join(", ") : "–"}</dd></div>
+          <div><dt>Location</dt><dd>${location ? esc(location) : "–"}</dd></div>
+          <div><dt>Player ID</dt><dd>${esc(p.player_id || "–")}</dd></div>
+          <div><dt>Primary Role</dt><dd>${esc(p.role || "–")}</dd></div>
+          <div><dt>Batting Style</dt><dd>${esc(p.batting_style || "–")}</dd></div>
+          <div><dt>Bowling Style</dt><dd>${esc(p.bowling_style || "–")}</dd></div>
+          <div><dt>Clubs Represented</dt><dd>${clubs.length ? clubs.map(esc).join(", ") : "–"}</dd></div>
+        </dl>
+      </article>
+      <article class="pp-info-card pp-milestones">
+        <h2>Career Milestones</h2>
+        <dl class="pp-info-list">
+          <div><dt>Cricket Debut</dt><dd>${matchMilestone(debut)}</dd></div>
+          <div><dt>Last Match Played</dt><dd>${matchMilestone(lastMatch)}</dd></div>
+        </dl>
+      </article>`;
+  }
+
+  let playerSummaryMatches = 0;
+  function dataSummaryMatches(p) {
+    return playerSummaryMatches;
   }
 
   fetch(`/api/public/players/${encodeURIComponent(key)}`, { headers: { Accept: "application/json" } })
@@ -109,21 +166,17 @@
     .then((data) => {
       const p = data.player || {};
       const s = data.summary || {};
+      playerSummaryMatches = Number(s.matches || 0);
       document.title = `${p.name || "Player"} · CricketClubApp`;
-      const facts = [p.player_id ? `Player ID ${esc(p.player_id)}` : "", p.role ? esc(p.role) : "", p.batting_style ? esc(p.batting_style) : "", p.bowling_style ? esc(p.bowling_style) : ""].filter(Boolean).join(" · ");
       head.innerHTML = `
-        <div class="cc-share-row"><h1 class="pm-title">${esc(p.name || "Player")}</h1>${window.CricketClubAppShare ? window.CricketClubAppShare.button() : ""}</div>
-        ${p.full_name && p.full_name !== p.name ? `<p class="pm-info">${esc(p.full_name)}</p>` : ""}
-        ${p.city || p.country ? `<p class="pm-info">📍 ${esc([p.city, p.country].filter(Boolean).join(", "))}</p>` : ""}
-        ${facts ? `<p class="pm-info">${facts}</p>` : ""}
-        ${(p.clubs || []).length ? `<p class="pm-info">Clubs: ${p.clubs.map(esc).join(" · ")}</p>` : ""}
-        ${(p.aliases || []).length ? `<p class="pm-info">Also written as: ${p.aliases.map(esc).join(", ")}</p>` : ""}
+        <div class="cc-share-row"><h1 class="pm-title">${esc(p.full_name || p.name || "Player")}</h1>${window.CricketClubAppShare ? window.CricketClubAppShare.button() : ""}</div>
         <p class="pm-info" data-pp-edit><small>Read only</small></p>`;
       showEditButton(p);
       const bowl = data.bowling || {};
       const bowlSummary = bowl.summary || {};
       const fielding = data.fielding || {};
       const sections =
+        profileSummary(p, data.debut, data.last_match) +
         (s.matches || bowlSummary.innings ? summaryTiles(s, bowlSummary, fielding.summary || {}) : "") +
         statRows("Season by season", data.years || [], bowl.years || [], fielding.years || [], "season_year", "Season") +
         statRows("By club", data.clubs || [], bowl.clubs || [], fielding.clubs || [], "club_name", "Club") +

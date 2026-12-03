@@ -2107,6 +2107,16 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, dict[str, str]] = {
     },
 }
 
+ROLE_PERMISSION_CATALOG: dict[str, str] = {
+    "view_admin": "Open Admin Center",
+    "manage_club": "Manage club details",
+    "manage_fixtures": "Create and edit fixtures",
+    "manage_scorecards": "Review, edit and approve uploaded scorecards",
+    "score_matches": "Score and open live matches",
+    "manage_players": "Manage players and roster",
+    "manage_roles": "Assign club roles",
+}
+
 
 def _seed_role_catalog(connection: sqlite3.Connection) -> None:
     existing = connection.execute("SELECT COUNT(*) FROM app_roles").fetchone()[0]
@@ -2132,6 +2142,7 @@ def _seed_role_catalog(connection: sqlite3.Connection) -> None:
                 """
                 INSERT INTO app_role_permissions (role_name, permission, description, created_at)
                 VALUES (?, ?, ?, ?)
+                ON CONFLICT(role_name, permission) DO NOTHING
                 """,
                 (role_name, permission, description, now),
             )
@@ -2139,13 +2150,13 @@ def _seed_role_catalog(connection: sqlite3.Connection) -> None:
 
 def _sync_role_permissions(connection: sqlite3.Connection) -> None:
     for role_name, permissions in DEFAULT_ROLE_PERMISSIONS.items():
-        connection.execute("DELETE FROM app_role_permissions WHERE role_name = ?", (role_name,))
         now = now_iso()
         for permission, description in permissions.items():
             connection.execute(
                 """
                 INSERT INTO app_role_permissions (role_name, permission, description, created_at)
                 VALUES (?, ?, ?, ?)
+                ON CONFLICT(role_name, permission) DO NOTHING
                 """,
                 (role_name, permission, description, now),
             )
@@ -7856,6 +7867,7 @@ def public_player_profile(player_key: str) -> dict[str, Any]:
     bowling_all = _new_bowling_acc()
     bowling_years: dict[str, dict[str, Any]] = {}
     bowling_clubs: dict[str, dict[str, Any]] = {}
+    player_matches: list[dict[str, Any]] = []
     for card in _public_scorecards(store):
         _link_card_players(store, card)
         batting = bowling = None
@@ -7879,8 +7891,23 @@ def public_player_profile(player_key: str) -> dict[str, Any]:
                         if club_name:
                             _add_bowling(bowling_clubs.setdefault(club_name, _new_bowling_acc()), balls, runs, wickets, maidens)
         if batting or bowling or fielding["catches"] or fielding["run_outs"]:
-            recent.append({"id": card.get("id"), "date": card.get("date"), "date_label": card.get("date_label"), "title": card.get("title"), "result": card.get("result"), "batting": batting, "bowling": bowling, "fielding": fielding})
+            match_detail = {
+                "id": card.get("id"),
+                "date": card.get("date"),
+                "date_label": card.get("date_label"),
+                "title": card.get("title"),
+                "result": card.get("result"),
+                "club_name": str((batting or {}).get("team") or club_name or ""),
+                "batting": batting,
+                "bowling": bowling,
+                "fielding": fielding,
+            }
+            recent.append(match_detail)
+            player_matches.append(match_detail)
     recent.sort(key=lambda item: str(item.get("date") or ""), reverse=True)
+    player_matches.sort(key=lambda item: str(item.get("date") or ""))
+    debut = next((item for item in player_matches if item.get("date")), None)
+    last_match = next((item for item in reversed(player_matches) if item.get("date")), None)
     bowling_years_out = [{"season_year": year, **_bowling_summary(acc)} for year, acc in sorted(bowling_years.items(), reverse=True) if acc["innings"]]
     bowling_clubs_out = [{"club_name": name, **_bowling_summary(acc)} for name, acc in sorted(bowling_clubs.items(), key=lambda item: -item[1]["innings"]) if acc["innings"]]
     return {
@@ -7901,6 +7928,8 @@ def public_player_profile(player_key: str) -> dict[str, Any]:
         "years": [{"season_year": row.get("season_year"), **{key: row.get(key) for key in keep}} for row in years if row.get("matches")],
         "clubs": [{"club_name": row.get("club_name"), **{key: row.get(key) for key in keep}} for row in clubs if row.get("matches")],
         "recent": recent[:20],
+        "debut": debut,
+        "last_match": last_match,
         "bowling": {
             "summary": _bowling_summary(bowling_all),
             "years": bowling_years_out,
@@ -8422,7 +8451,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/scorecards.css?v=20261117s" />
         <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202bulkremove" />
-        <link rel="stylesheet" href="/assets/admin_center.css?v=20261120a" />
+        <link rel="stylesheet" href="/assets/admin_center.css?v=20261203rbacpermissionssave" />
         <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
       </head>
       <body class="acx-page">
@@ -8447,6 +8476,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
             <div class="detail-stack">
               <nav class="admin-section-nav" aria-label="Admin Center sections" role="tablist">
                 <button class="secondary-button is-active" type="button" role="tab" aria-selected="true" aria-controls="adminSectionClubMaintenance" data-admin-section="club-maintenance">Club Maintenance</button>
+                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionRoles" data-admin-section="roles">RBAC - Permissions</button>
                 <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionClubs" data-admin-section="clubs">Club details &amp; merge</button>
                 <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionOverview" data-admin-section="overview">Overview</button>
                 <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionVisitors" data-admin-section="visitors">Unique Visitors</button>
@@ -8469,6 +8499,19 @@ def _admin_center_html(request: Request) -> HTMLResponse:
                     <button id="adminLoadClubButton" class="secondary-button" type="submit">Load club</button>
                   </form>
                   <div id="adminClubDetail" class="detail-stack">{club_detail_html}</div>
+                </div>
+              </section>
+              <section class="admin-section" id="adminSectionRoles" data-admin-section-panel="roles" role="tabpanel" hidden>
+                <div class="stack-card">
+                  <div class="panel-head compact-head">
+                    <div>
+                      <p class="section-kicker">RBAC - Permissions</p>
+                      <h2>Role permissions</h2>
+                    </div>
+                  </div>
+                  <p class="lede">Superadmin rights are fixed and cannot be removed. Permissions for Club admin, Captain and Player are editable and take effect immediately.</p>
+                  <div id="adminRolePermissions" class="detail-stack"><p class="empty-state">Loading role permissions...</p></div>
+                  <div class="inline-actions"><button id="adminRolePermissionsSave" class="primary-button" type="button">Save role permissions</button></div>
                 </div>
               </section>
               <section class="admin-section" id="adminSectionOverview" data-admin-section-panel="overview" role="tabpanel" hidden>
@@ -8624,7 +8667,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <script src="/assets/multipage.js?v=20261201tableguard"></script>
         <script src="/assets/scorecard_view.js?v=20261120a"></script>
         <script src="/assets/scorecard.js?v=20261123a"></script>
-        <script src="/assets/admin_center.js?v=20261202namematches"></script>
+        <script src="/assets/admin_center.js?v=20261203rbacpermissionssave"></script>
         <script src="/assets/admin_whatsapp.js?v=20261117b"></script>
         <script src="/assets/admin_reread.js?v=20261024a"></script>
         <script src="/assets/admin_clubs.js?v=20261202remove"></script>
@@ -8654,7 +8697,7 @@ def _club_admin_center_html() -> HTMLResponse:
     <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
     <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202bulkremove" />
-    <link rel="stylesheet" href="/assets/admin_center.css?v=20261120a" />
+    <link rel="stylesheet" href="/assets/admin_center.css?v=20261203rbacpermissionssave" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
   <body class="acx-page">
@@ -9641,6 +9684,83 @@ def _register_played_fixture_teams(store: dict[str, Any]) -> bool:
             if str(item.get("id") or "") in saved_ids:
                 item["player_id"] = saved_ids[str(item.get("id") or "")]
     return changed
+
+
+class RolePermissionsUpdateRequest(BaseModel):
+    permissions: list[str] = []
+
+
+@app.get("/api/admin/roles/permissions")
+def admin_role_permissions(x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row, current_club_id = _auth_user_from_token(x_auth_token)
+    can_edit = _effective_role_name(user_row, current_club_id) == "superadmin"
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        roles = _role_catalog(connection)
+    editable_roles = []
+    for role_name in ("club_admin", "captain", "player"):
+        row = next((item for item in roles if item.get("role_name") == role_name), None)
+        if row:
+            editable_roles.append(row)
+    superadmin_row = next((item for item in roles if item.get("role_name") == "superadmin"), None)
+    return {
+        "editable": can_edit,
+        "catalog": [{"permission": key, "description": value} for key, value in ROLE_PERMISSION_CATALOG.items()],
+        "superadmin": superadmin_row,
+        "roles": editable_roles,
+    }
+
+
+@app.put("/api/admin/roles/permissions")
+def update_role_permissions(
+    request: RolePermissionsUpdateRequest,
+    role_name: str = "",
+    x_auth_token: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_superadmin(x_auth_token)
+    clean_role = str(role_name or "").strip().lower()
+    if clean_role not in {"club_admin", "captain", "player"}:
+        raise HTTPException(status_code=400, detail="Choose club_admin, captain or player.")
+    selected = {
+        str(permission or "").strip()
+        for permission in request.permissions
+        if str(permission or "").strip() in ROLE_PERMISSION_CATALOG
+    }
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        for permission in list(selected):
+            description = ROLE_PERMISSION_CATALOG[permission]
+            connection.execute(
+                """
+                INSERT INTO app_role_permissions (role_name, permission, description, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(role_name, permission) DO UPDATE SET description = excluded.description
+                """,
+                (clean_role, permission, description, now_iso()),
+            )
+        for row in connection.execute(
+            "SELECT permission FROM app_role_permissions WHERE role_name = ?",
+            (clean_role,),
+        ).fetchall():
+            permission = str(row["permission"] or "").strip()
+            if permission not in selected:
+                connection.execute(
+                    "DELETE FROM app_role_permissions WHERE role_name = ? AND permission = ?",
+                    (clean_role, permission),
+                )
+        roles = _role_catalog(connection)
+    updated = next((item for item in roles if item.get("role_name") == clean_role), None)
+    _audit_event(
+        "role.permissions.update",
+        "role",
+        clean_role,
+        actor=None,
+        club_id="",
+        club_name="",
+        details={"role_name": clean_role, "permissions": sorted(selected)},
+        source="api",
+    )
+    return {"message": f"{updated.get('display_name') if updated else clean_role} RBAC responsibilities updated.", "role": updated}
 
 
 @app.get("/api/auth/roles")
@@ -13774,13 +13894,17 @@ def player_edit_access(player_key: str, x_auth_token: str | None = Header(defaul
     try:
         user_row, _ = _auth_user_from_token(x_auth_token)
     except HTTPException:
-        return {"can_edit": False, "clubs": []}
+        return {"can_edit": False, "is_self": False, "clubs": []}
     store = load_store()
     member = _find_member_by_key(store, player_key)
     if not member:
-        return {"can_edit": False, "clubs": []}
+        return {"can_edit": False, "is_self": False, "clubs": []}
+    own_member = _member_for_user(store, user_row)
+    is_self = bool(own_member and str(own_member.get("id") or "") == str(member.get("id") or ""))
+    if is_self:
+        return {"can_edit": True, "is_self": True, "clubs": [], "member_id": str(member.get("id") or "")}
     clubs = _member_edit_clubs(user_row, store, member)
-    return {"can_edit": bool(clubs), "clubs": clubs, "member_id": str(member.get("id") or "") if clubs else ""}
+    return {"can_edit": bool(clubs), "is_self": False, "clubs": clubs, "member_id": str(member.get("id") or "") if clubs else ""}
 
 
 class PlayingRoleRequest(BaseModel):
