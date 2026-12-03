@@ -1,5 +1,16 @@
 /* Public live scorecard (/live/{id}) - README "Public scorecard (Oct 29 2026)" and
    "Live page like a cricket score app (Oct 30 2026)". Compact, white, 14px text. Built by public_match.js. */
+.public-scorecard-shell > .cc-ad-slot-live-scorecard {
+  width: min(760px, 100%);
+  margin: 8px auto 10px;
+}
+
+@media (max-width: 420px) {
+  .public-scorecard-shell > .cc-ad-slot-live-scorecard {
+    width: 100%;
+  }
+}
+
 .pm-app {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1556,6 +1567,73 @@
 .pm-profile .pp-milestones .pp-info-list dd {
   align-self: start;
   line-height: 1.45;
+}
+
+/* Advertisement rotation placeholders */
+.cc-ad-slot {
+  width: 100%;
+  min-height: 72px;
+  margin: 8px 0;
+}
+
+.cc-ad {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-height: 72px;
+  overflow: hidden;
+  border: 1px dashed #94a3b8;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #334155;
+  text-align: center;
+  text-decoration: none;
+}
+
+.cc-ad-placeholder {
+  gap: 2px;
+  padding: 8px 12px;
+}
+
+.cc-ad-placeholder small {
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cc-ad-placeholder strong {
+  color: #475569;
+  font-size: 0.88rem;
+}
+
+.cc-ad-active {
+  border-style: solid;
+  border-color: #cbd5e1;
+  background: #fff;
+}
+
+.cc-ad-active img {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+  background: #fff;
+}
+
+.cc-ad-active article {
+  display: grid;
+  gap: 4px;
+  place-items: center;
+  min-height: 72px;
+  padding: 10px 16px;
+}
+
+.cc-ad-active article small {
+  color: #64748b;
+  font-size: 0.68rem;
+  text-transform: uppercase;
 }
 
 @media (max-width: 640px) {

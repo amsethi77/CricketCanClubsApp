@@ -155,6 +155,7 @@ body.acx-page .page-shell .admin-section-nav [data-admin-section="name-matches"]
 body.acx-page .page-shell .admin-section-nav [data-admin-section="audit"]::before { content: "🕘"; }
 body.acx-page .page-shell .admin-section-nav [data-admin-section="fixtures"]::before { content: "📅"; }
 body.acx-page .page-shell .admin-section-nav [data-admin-section="whatsapp"]::before { content: "💬"; }
+body.acx-page .page-shell .admin-section-nav [data-admin-section="advertisements"]::before { content: "📢"; }
 
 body.acx-page .page-shell .admin-section-nav .secondary-button:hover {
   background: var(--acx-soft) !important;
@@ -165,6 +166,57 @@ body.acx-page .page-shell .admin-section-nav .secondary-button.is-active {
   background: var(--acx-blue) !important;
   color: #fff !important;
   box-shadow: 0 6px 14px rgba(31, 111, 229, 0.28) !important;
+}
+
+body.acx-page .page-shell .admin-club-submenu {
+  width: 100%;
+  border-radius: 12px;
+}
+
+body.acx-page .page-shell .admin-club-submenu summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  color: var(--acx-muted);
+  cursor: pointer;
+  font-size: 0.92rem;
+  font-weight: 700;
+  list-style: none;
+}
+
+body.acx-page .page-shell .admin-club-submenu summary::before {
+  width: 22px;
+  margin-right: 10px;
+  content: "🏏";
+  text-align: center;
+}
+
+body.acx-page .page-shell .admin-club-submenu summary::after {
+  margin-left: auto;
+  content: "▾";
+  color: var(--acx-muted);
+}
+
+body.acx-page .page-shell .admin-club-submenu:not([open]) summary::after {
+  content: "›";
+}
+
+body.acx-page .page-shell .admin-club-submenu summary::-webkit-details-marker {
+  display: none;
+}
+
+body.acx-page .page-shell .admin-club-submenu-list {
+  display: grid;
+  gap: 2px;
+  padding: 2px 4px 6px 18px;
+}
+
+body.acx-page .page-shell .admin-club-submenu-list .secondary-button {
+  min-height: 38px;
+  padding: 8px 10px !important;
+  font-size: 0.84rem !important;
 }
 
 /* computer: menu on the left, the open section on the right */
@@ -193,6 +245,10 @@ body.acx-page .page-shell .admin-section-nav .secondary-button.is-active {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
+  }
+
+  body.acx-page .page-shell .admin-club-submenu {
+    grid-column: 1 / -1;
   }
 
   body.acx-page .page-shell .admin-section-nav .secondary-button {

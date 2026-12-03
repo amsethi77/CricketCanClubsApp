@@ -132,10 +132,14 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/admin/whatsapp` | Admin Whatsapp Status |
 | POST | `/api/admin/whatsapp/test` | Send one WhatsApp now to check the setup: Meta's ready-made "hello_world" (works as soon as the token and number |
 
-### Admin: other (7)
+### Admin: other (11)
 
 | Method | Path | What it does |
 | --- | --- | --- |
+| GET | `/api/admin/advertisements` | Admin Advertisements |
+| POST | `/api/admin/advertisements` | Create Advertisement |
+| DELETE | `/api/admin/advertisements/{ad_id}` | Delete Advertisement |
+| POST | `/api/admin/advertisements/{ad_id}/toggle` | Toggle Advertisement |
 | GET | `/api/admin/audit-log` | Admin Audit Log |
 | GET | `/api/admin/roles/permissions` | Admin Role Permissions |
 | PUT | `/api/admin/roles/permissions` | Update Role Permissions |
@@ -314,10 +318,11 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/subscription/me` | Subscription Me |
 | POST | `/api/subscription/portal` | Subscription Portal |
 
-### Public (no sign-in) (6)
+### Public (no sign-in) (7)
 
 | Method | Path | What it does |
 | --- | --- | --- |
+| GET | `/api/public/advertisements` | Public Advertisements |
 | GET | `/api/public/config` | Small switches the pages need. subscriptions=False: launch mode, everyone on Pro, Plans hidden. |
 | GET | `/api/public/guest-matches` | Today's guest matches for the public Live page (no codes, no private data). |
 | GET | `/api/public/player-suggestions` | Return up to eight player-name prefix matches only; short and empty searches disclose nothing. |
@@ -335,4 +340,4 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/tour` | Tour Status |
 | POST | `/api/tour/seen` | Tour Seen |
 
-188 APIs.
+193 APIs.

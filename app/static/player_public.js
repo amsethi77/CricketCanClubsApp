@@ -166,6 +166,9 @@
     .then((data) => {
       const p = data.player || {};
       const s = data.summary || {};
+      if (window.CricketClubAppAds) {
+        window.CricketClubAppAds.setLocation(p.city || "", "", p.country || "Canada");
+      }
       playerSummaryMatches = Number(s.matches || 0);
       document.title = `${p.name || "Player"} · CricketClubApp`;
       head.innerHTML = `

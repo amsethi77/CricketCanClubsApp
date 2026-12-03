@@ -2107,6 +2107,22 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, dict[str, str]] = {
     },
 }
 
+class AdvertisementUpsertRequest(BaseModel):
+    title: str = ""
+    image_url: str = ""
+    click_url: str = ""
+    placement: str = "live"
+    target_scope: str = "canada"
+    target_cities: list[str] = Field(default_factory=list)
+    target_regions: list[str] = Field(default_factory=list)
+    target_countries: list[str] = Field(default_factory=lambda: ["Canada"])
+    duration_type: str = "weekly"
+    charge_cad: float = 0
+    starts_at: str = ""
+    expires_at: str = ""
+    active: bool = True
+
+
 ROLE_PERMISSION_CATALOG: dict[str, str] = {
     "view_admin": "Open Admin Center",
     "manage_club": "Manage club details",
@@ -2269,6 +2285,27 @@ def ensure_auth_schema() -> None:
               hit_count INTEGER NOT NULL DEFAULT 1,
               PRIMARY KEY (match_id, visitor_key)
             );
+
+                    CREATE TABLE IF NOT EXISTS app_advertisements (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              title TEXT NOT NULL DEFAULT '',
+              image_url TEXT NOT NULL DEFAULT '',
+              click_url TEXT NOT NULL DEFAULT '',
+              placement TEXT NOT NULL DEFAULT 'live',
+              target_scope TEXT NOT NULL DEFAULT 'canada',
+              target_cities TEXT NOT NULL DEFAULT '[]',
+              target_regions TEXT NOT NULL DEFAULT '[]',
+              target_countries TEXT NOT NULL DEFAULT '["Canada"]',
+              duration_type TEXT NOT NULL DEFAULT 'weekly',
+              charge_cad REAL NOT NULL DEFAULT 0,
+              starts_at TEXT NOT NULL DEFAULT '',
+              expires_at TEXT NOT NULL DEFAULT '',
+              active INTEGER NOT NULL DEFAULT 1,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            );
+                    CREATE INDEX IF NOT EXISTS idx_advertisements_active
+              ON app_advertisements(active, placement, starts_at, expires_at);
 
                     CREATE TABLE IF NOT EXISTS app_name_claims (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -8451,7 +8488,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/scorecards.css?v=20261117s" />
         <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202bulkremove" />
-        <link rel="stylesheet" href="/assets/admin_center.css?v=20261203rbacpermissionssave" />
+        <link rel="stylesheet" href="/assets/admin_center.css?v=20261203admonthly" />
         <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
       </head>
       <body class="acx-page">
@@ -8475,17 +8512,23 @@ def _admin_center_html(request: Request) -> HTMLResponse:
 
             <div class="detail-stack">
               <nav class="admin-section-nav" aria-label="Admin Center sections" role="tablist">
-                <button class="secondary-button is-active" type="button" role="tab" aria-selected="true" aria-controls="adminSectionClubMaintenance" data-admin-section="club-maintenance">Club Maintenance</button>
+                <button class="secondary-button is-active" type="button" role="tab" aria-selected="true" aria-controls="adminSectionAdvertisements" data-admin-section="advertisements">Advertisements</button>
                 <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionRoles" data-admin-section="roles">RBAC - Permissions</button>
-                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionClubs" data-admin-section="clubs">Club details &amp; merge</button>
-                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionOverview" data-admin-section="overview">Overview</button>
-                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionVisitors" data-admin-section="visitors">Unique Visitors</button>
+                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionVisitors" data-admin-section="visitors">Visitors</button>
                 <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionScorecards" data-admin-section="scorecards">Scorecard Tools</button>
-                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionArchives" data-admin-section="archives">Archives</button>
-                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionNameMatches" data-admin-section="name-matches">Name Matches</button>
-                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionAudit" data-admin-section="audit">Audit Log</button>
-                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionFixtures" data-admin-section="fixtures">Fixtures</button>
-                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionWhatsApp" data-admin-section="whatsapp">WhatsApp alerts</button>
+                <details class="admin-club-submenu" open>
+                  <summary>Club Administration</summary>
+                  <div class="admin-club-submenu-list">
+                    <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionClubMaintenance" data-admin-section="club-maintenance">Club Maintenance</button>
+                    <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionClubs" data-admin-section="clubs">Club details &amp; merge</button>
+                    <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionOverview" data-admin-section="overview">Overview</button>
+                    <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionArchives" data-admin-section="archives">Archives</button>
+                    <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionNameMatches" data-admin-section="name-matches">Name Matches</button>
+                    <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionAudit" data-admin-section="audit">Audit Log</button>
+                    <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionFixtures" data-admin-section="fixtures">Fixtures</button>
+                  </div>
+                </details>
+                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionWhatsApp" data-admin-section="whatsapp">WhatsApps Alerts</button>
               </nav>
               <section class="admin-section" id="adminSectionClubs" data-admin-section-panel="clubs" role="tabpanel" hidden>
                 <div id="clubManager" class="acm" data-superadmin="1"><p class="acm-empty">Loading clubs...</p></div>
@@ -8653,6 +8696,34 @@ def _admin_center_html(request: Request) -> HTMLResponse:
                 <div id="adminFixtureList" class="detail-stack"></div>
               </div>
               </section>
+              <section class="admin-section" id="adminSectionAdvertisements" data-admin-section-panel="advertisements" role="tabpanel" hidden>
+                <div class="stack-card">
+                  <div class="panel-head compact-head">
+                    <div>
+                      <p class="section-kicker">Superadmin only</p>
+                      <h2>Advertisements</h2>
+                    </div>
+                  </div>
+                  <p class="lede">Advertisements rotate every 3 minutes on the selected public or signed-in page. Configure location, duration and CAD charges here.</p>
+                  <form id="adminAdvertisementForm" class="form-grid">
+                    <label class="profile-field"><span>Title</span><input id="adminAdTitle" type="text" maxlength="120" required /></label>
+                    <label class="profile-field"><span>Image URL</span><input id="adminAdImageUrl" type="url" placeholder="https://..." /></label>
+                    <label class="profile-field"><span>Click-through URL</span><input id="adminAdClickUrl" type="url" placeholder="https://..." /></label>
+                    <label class="profile-field"><span>Placement</span><select id="adminAdPlacement"><option value="all">All 3 placements</option><option value="live">Main live scoring</option><option value="dashboard">Signed-in dashboard</option><option value="player_profile">Public player profile</option></select></label>
+                    <label class="profile-field"><span>Targeting scope</span><select id="adminAdScope"><option value="canada">Canada</option><option value="all">Everywhere</option><option value="single_city">Single city</option><option value="multi_city">Multiple cities</option><option value="region">Region / province</option></select></label>
+                    <label class="profile-field"><span>City names (comma separated)</span><input id="adminAdCities" type="text" placeholder="Brampton, Mississauga" /></label>
+                    <label class="profile-field"><span>Regions / provinces</span><input id="adminAdRegions" type="text" placeholder="Ontario, Alberta" /></label>
+                    <label class="profile-field"><span>Country names</span><input id="adminAdCountries" type="text" value="Canada" /></label>
+                    <label class="profile-field"><span>Expiry</span><select id="adminAdDuration"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly" selected>Monthly</option><option value="annually">Annually</option></select></label>
+                    <label class="profile-field"><span>Start date / time</span><input id="adminAdStartsAt" type="datetime-local" /></label>
+                    <label class="profile-field"><span>Custom expiry date / time</span><input id="adminAdExpiresAt" type="datetime-local" /></label>
+                    <label class="profile-field"><span>Charge (CAD)</span><input id="adminAdCharge" type="number" min="0" step="0.01" value="0" /></label>
+                    <button id="adminAdSave" class="primary-button wide" type="submit">Save advertisement</button>
+                  </form>
+                  <div id="adminAdvertisementStatus" class="status-banner" hidden></div>
+                  <div id="adminAdvertisementList" class="detail-stack"><p class="empty-state">Loading advertisements...</p></div>
+                </div>
+              </section>
               <section class="admin-section" id="adminSectionWhatsApp" data-admin-section-panel="whatsapp" role="tabpanel" hidden>
                 <div class="stack-card">
                   <p class="section-kicker">WhatsApp alerts</p>
@@ -8667,7 +8738,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <script src="/assets/multipage.js?v=20261201tableguard"></script>
         <script src="/assets/scorecard_view.js?v=20261120a"></script>
         <script src="/assets/scorecard.js?v=20261123a"></script>
-        <script src="/assets/admin_center.js?v=20261203rbacpermissionssave"></script>
+        <script src="/assets/admin_center.js?v=20261203admonthly"></script>
         <script src="/assets/admin_whatsapp.js?v=20261117b"></script>
         <script src="/assets/admin_reread.js?v=20261024a"></script>
         <script src="/assets/admin_clubs.js?v=20261202remove"></script>
@@ -8697,7 +8768,7 @@ def _club_admin_center_html() -> HTMLResponse:
     <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
     <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202bulkremove" />
-    <link rel="stylesheet" href="/assets/admin_center.css?v=20261203rbacpermissionssave" />
+    <link rel="stylesheet" href="/assets/admin_center.css?v=20261203admonthly" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
   <body class="acx-page">
@@ -9761,6 +9832,186 @@ def update_role_permissions(
         source="api",
     )
     return {"message": f"{updated.get('display_name') if updated else clean_role} RBAC responsibilities updated.", "role": updated}
+
+
+def _ad_row_view(row: sqlite3.Row) -> dict[str, Any]:
+    def json_list(value: str) -> list[str]:
+        try:
+            parsed = json.loads(value or "[]")
+            return [str(item).strip() for item in parsed if str(item).strip()] if isinstance(parsed, list) else []
+        except Exception:
+            return []
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "image_url": row["image_url"],
+        "click_url": row["click_url"],
+        "placement": row["placement"],
+        "target_scope": row["target_scope"],
+        "target_cities": json_list(row["target_cities"]),
+        "target_regions": json_list(row["target_regions"]),
+        "target_countries": json_list(row["target_countries"]),
+        "duration_type": row["duration_type"],
+        "charge_cad": float(row["charge_cad"] or 0),
+        "starts_at": row["starts_at"],
+        "expires_at": row["expires_at"],
+        "active": bool(row["active"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _ad_expiry(request: AdvertisementUpsertRequest) -> str:
+    duration = str(request.duration_type or "weekly").strip().lower()
+    if str(request.expires_at or "").strip():
+        text = str(request.expires_at).strip()
+        try:
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        except ValueError:
+            pass
+    start_text = str(request.starts_at or "").strip()
+    try:
+        start = datetime.fromisoformat(start_text.replace("Z", "+00:00")) if start_text else datetime.now(timezone.utc)
+    except ValueError:
+        start = datetime.now(timezone.utc)
+    days = {"daily": 1, "weekly": 7, "monthly": 30, "annually": 365, "yearly": 365}.get(duration, 7)
+    return (start + timedelta(days=days)).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+@app.get("/api/admin/advertisements")
+def admin_advertisements(x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row, current_club_id = _auth_user_from_token(x_auth_token)
+    if _effective_role_name(user_row, current_club_id) != "superadmin":
+        raise HTTPException(status_code=403, detail="Only the superadmin can manage advertisements.")
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        rows = connection.execute("SELECT * FROM app_advertisements ORDER BY active DESC, starts_at DESC, id DESC").fetchall()
+    return {"advertisements": [_ad_row_view(row) for row in rows], "rotation_seconds": 180}
+
+
+@app.post("/api/admin/advertisements")
+def create_advertisement(request: AdvertisementUpsertRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row, current_club_id = _auth_user_from_token(x_auth_token)
+    if _effective_role_name(user_row, current_club_id) != "superadmin":
+        raise HTTPException(status_code=403, detail="Only the superadmin can manage advertisements.")
+    title = " ".join(str(request.title or "").split())[:120]
+    image_url = str(request.image_url or "").strip()[:500]
+    click_url = str(request.click_url or "").strip()[:500]
+    if not title:
+        raise HTTPException(status_code=400, detail="Enter an advertisement title.")
+    placement = str(request.placement or "live").strip().lower()
+    if placement not in {"all", "live", "dashboard", "player_profile"}:
+        raise HTTPException(status_code=400, detail="Choose All 3 placements, live, dashboard or player_profile.")
+    scope = str(request.target_scope or "canada").strip().lower()
+    if scope not in {"all", "canada", "single_city", "multi_city", "region"}:
+        raise HTTPException(status_code=400, detail="Choose a valid targeting scope.")
+    duration = str(request.duration_type or "weekly").strip().lower()
+    if duration not in {"daily", "weekly", "monthly", "annually"}:
+        raise HTTPException(status_code=400, detail="Choose daily, weekly, monthly or annually.")
+    starts_at = str(request.starts_at or "").strip() or now_iso()
+    try:
+        parsed_start = datetime.fromisoformat(starts_at.replace("Z", "+00:00"))
+        if parsed_start.tzinfo is None:
+            parsed_start = parsed_start.replace(tzinfo=timezone.utc)
+        starts_at = parsed_start.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    except ValueError:
+        starts_at = now_iso()
+    expires_at = _ad_expiry(request)
+    now = now_iso()
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO app_advertisements
+              (title, image_url, click_url, placement, target_scope, target_cities, target_regions,
+               target_countries, duration_type, charge_cad, starts_at, expires_at, active, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                title, image_url, click_url, placement, scope,
+                json.dumps([str(v).strip() for v in request.target_cities if str(v).strip()], ensure_ascii=False),
+                json.dumps([str(v).strip() for v in request.target_regions if str(v).strip()], ensure_ascii=False),
+                json.dumps([str(v).strip() for v in request.target_countries if str(v).strip()], ensure_ascii=False),
+                duration, max(float(request.charge_cad or 0), 0), starts_at, expires_at, 1 if request.active else 0, now, now,
+            ),
+        )
+        row = connection.execute("SELECT * FROM app_advertisements WHERE id = ?", (cursor.lastrowid,)).fetchone()
+    _audit_event("advertisement.create", "advertisement", str(cursor.lastrowid), actor=user_row, source="api")
+    return {"message": "Advertisement created.", "advertisement": _ad_row_view(row)}
+
+
+@app.post("/api/admin/advertisements/{ad_id}/toggle")
+def toggle_advertisement(ad_id: int, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row, current_club_id = _auth_user_from_token(x_auth_token)
+    if _effective_role_name(user_row, current_club_id) != "superadmin":
+        raise HTTPException(status_code=403, detail="Only the superadmin can manage advertisements.")
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        row = connection.execute("SELECT * FROM app_advertisements WHERE id = ?", (ad_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Advertisement not found.")
+        active = 0 if bool(row["active"]) else 1
+        connection.execute("UPDATE app_advertisements SET active = ?, updated_at = ? WHERE id = ?", (active, now_iso(), ad_id))
+        updated = connection.execute("SELECT * FROM app_advertisements WHERE id = ?", (ad_id,)).fetchone()
+    return {"message": "Advertisement updated.", "advertisement": _ad_row_view(updated)}
+
+
+@app.delete("/api/admin/advertisements/{ad_id}")
+def delete_advertisement(ad_id: int, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row, current_club_id = _auth_user_from_token(x_auth_token)
+    if _effective_role_name(user_row, current_club_id) != "superadmin":
+        raise HTTPException(status_code=403, detail="Only the superadmin can manage advertisements.")
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        if not connection.execute("SELECT id FROM app_advertisements WHERE id = ?", (ad_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Advertisement not found.")
+        connection.execute("DELETE FROM app_advertisements WHERE id = ?", (ad_id,))
+    return {"message": "Advertisement deleted."}
+
+
+@app.get("/api/public/advertisements")
+def public_advertisements(
+    placement: str = "live",
+    city: str = "",
+    region: str = "",
+    country: str = "",
+) -> dict[str, Any]:
+    placement = str(placement or "live").strip().lower()
+    city_norm = normalize_name(city)
+    region_norm = normalize_name(region)
+    country_norm = normalize_name(country)
+    now = now_iso()
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM app_advertisements
+            WHERE active = 1 AND placement IN ('all', ?) AND starts_at <= ? AND expires_at >= ?
+            ORDER BY id DESC
+            """,
+            (placement, now, now),
+        ).fetchall()
+
+    visible = []
+    for row in rows:
+        ad = _ad_row_view(row)
+        scope = ad["target_scope"]
+        if scope == "all":
+            match = True
+        elif scope == "canada":
+            match = not country_norm or country_norm in {"canada", "ca"}
+        elif scope in {"single_city", "multi_city"}:
+            match = bool(city_norm and normalize_name(", ".join(ad["target_cities"])) and city_norm in {normalize_name(v) for v in ad["target_cities"]})
+        elif scope == "region":
+            match = bool(region_norm and region_norm in {normalize_name(v) for v in ad["target_regions"]})
+        else:
+            match = False
+        if match:
+            visible.append({key: ad[key] for key in ("id", "title", "image_url", "click_url", "placement", "target_scope")})
+    return {"advertisements": visible, "rotation_seconds": 180}
 
 
 @app.get("/api/auth/roles")

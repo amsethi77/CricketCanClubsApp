@@ -1571,6 +1571,43 @@ function renderTraffic(period = trafficPeriod) {
   `).join("") : `<p class="empty-state">No visitor activity recorded for this period.</p>`;
 }
 
+function adListStatus(message, tone = "info") {
+  const box = document.getElementById("adminAdvertisementStatus");
+  if (!box) return;
+  box.hidden = !message;
+  box.textContent = message || "";
+  box.className = `status-banner ${tone}`;
+}
+
+function renderAdvertisements(advertisements = []) {
+  const box = document.getElementById("adminAdvertisementList");
+  if (!box) return;
+  box.innerHTML = advertisements.length ? advertisements.map((ad) => `
+    <article class="detail-card" data-ad-id="${escapeHtml(ad.id)}">
+      <strong>${escapeHtml(ad.title)}</strong>
+      <p class="lede">${escapeHtml(ad.placement.replace("_", " "))} · ${escapeHtml(ad.target_scope.replace("_", " "))} · ${ad.active ? "Active" : "Paused"} · C$${Number(ad.charge_cad || 0).toFixed(2)} CAD</p>
+      ${ad.target_cities?.length ? `<small>Cities: ${escapeHtml(ad.target_cities.join(", "))}</small><br />` : ""}
+      ${ad.target_regions?.length ? `<small>Regions: ${escapeHtml(ad.target_regions.join(", "))}</small><br />` : ""}
+      <small>${escapeHtml(ad.starts_at)} → ${escapeHtml(ad.expires_at)}</small>
+      ${ad.image_url ? `<p><a href="${escapeHtml(ad.image_url)}" target="_blank" rel="noopener">View advertisement image</a></p>` : ""}
+      <div class="inline-actions">
+        <button class="secondary-button" type="button" data-ad-toggle="${escapeHtml(ad.id)}">${ad.active ? "Pause" : "Activate"}</button>
+        <button class="secondary-button" type="button" data-ad-delete="${escapeHtml(ad.id)}">Delete</button>
+      </div>
+    </article>
+  `).join("") : `<p class="empty-state">No advertisements configured yet.</p>`;
+}
+
+async function loadAdvertisements() {
+  const box = document.getElementById("adminAdvertisementList");
+  try {
+    const data = await getJson("/api/admin/advertisements", true);
+    renderAdvertisements(data.advertisements || []);
+  } catch (error) {
+    if (box) box.innerHTML = `<p class="empty-state">${escapeHtml(error.message || "Advertisements could not be loaded.")}</p>`;
+  }
+}
+
 async function loadTraffic() {
   if (!trafficSummary) return null;
   try {
@@ -1588,6 +1625,7 @@ async function refreshAll() {
   auth = await getJson("/api/auth/me", true);
   renderRoleBadge();
   await loadRolePermissions();
+  await loadAdvertisements();
   await Promise.allSettled([loadNameClaims(), loadNameMatches(), loadMergeRequests()]);
   const targetClubId = clubId() || auth?.user?.current_club_id || auth?.user?.primary_club_id || "";
   const queue = await loadReviewQueue();
@@ -1622,7 +1660,59 @@ function bindAdminCenterHandlers() {
       setStatus(error.message || "Could not save role permissions.", "error");
     });
   });
-  activateAdminSection(window.location.hash.slice(1) || "club-maintenance", false);
+  document.getElementById("adminAdvertisementForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const split = (id) => [...document.getElementById(id).value.split(",")].map((value) => value.trim()).filter(Boolean);
+    const payload = {
+      title: document.getElementById("adminAdTitle").value.trim(),
+      image_url: document.getElementById("adminAdImageUrl").value.trim(),
+      click_url: document.getElementById("adminAdClickUrl").value.trim(),
+      placement: document.getElementById("adminAdPlacement").value,
+      target_scope: document.getElementById("adminAdScope").value,
+      target_cities: split("adminAdCities"),
+      target_regions: split("adminAdRegions"),
+      target_countries: split("adminAdCountries"),
+      duration_type: document.getElementById("adminAdDuration").value,
+      starts_at: document.getElementById("adminAdStartsAt").value,
+      expires_at: document.getElementById("adminAdExpiresAt").value,
+      charge_cad: Number(document.getElementById("adminAdCharge").value || 0),
+      active: true,
+    };
+    const button = document.getElementById("adminAdSave");
+    button.disabled = true;
+    adListStatus("Saving advertisement...", "warning");
+    try {
+      await postJson("/api/admin/advertisements", payload, true);
+      adListStatus("Advertisement saved.", "success");
+      event.target.reset();
+      document.getElementById("adminAdCountries").value = "Canada";
+      await loadAdvertisements();
+    } catch (error) {
+      adListStatus(error.message || "Could not save advertisement.", "error");
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.getElementById("adminAdvertisementList")?.addEventListener("click", async (event) => {
+    const toggle = event.target.closest("[data-ad-toggle]");
+    const remove = event.target.closest("[data-ad-delete]");
+    try {
+      if (toggle) {
+        await postJson(`/api/admin/advertisements/${encodeURIComponent(toggle.dataset.adToggle)}/toggle`, {}, true);
+        adListStatus("Advertisement status updated.", "success");
+      } else if (remove) {
+        if (!window.confirm("Delete this advertisement?")) return;
+        await deleteJson(`/api/admin/advertisements/${encodeURIComponent(remove.dataset.adDelete)}`, true);
+        adListStatus("Advertisement deleted.", "success");
+      } else {
+        return;
+      }
+      await loadAdvertisements();
+    } catch (error) {
+      adListStatus(error.message || "Advertisement update failed.", "error");
+    }
+  });
+  activateAdminSection(window.location.hash.slice(1) || "advertisements", false);
 
   trafficCard?.addEventListener("click", async (event) => {
     const periodButton = event.target.closest("[data-traffic-period]");
