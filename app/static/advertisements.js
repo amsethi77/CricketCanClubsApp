@@ -5,7 +5,8 @@
   style.textContent = `
     .page-shell, .live-shell { padding-top:8px !important; }
     .page-shell > [data-public-header], .live-shell > [data-public-header] { margin-bottom:0; }
-    .cc-ad-slot { width:100%; max-width:1380px; min-height:0; margin:4px auto 8px; }
+    .cc-ad-slot { width:100%; max-width:none; min-height:0; margin:4px 0 8px; overflow:visible; }
+    .cc-ad-slot[data-ad-placement="player_profile"] { max-width:1040px; }
     .cc-ad { display:grid; place-items:center; min-height:72px; overflow:hidden; border:1px dashed #94a3b8; border-radius:12px; background:#f8fafc; color:#334155; text-align:center; text-decoration:none; }
     .cc-ad-placeholder { gap:2px; padding:8px 12px; }
     .cc-ad-placeholder small { color:#64748b; font-size:.68rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
@@ -14,20 +15,24 @@
     .cc-ad-active img { display:block; width:100%; max-height:180px; object-fit:contain; background:#fff; }
     .cc-ad-active article { display:grid; gap:4px; place-items:center; min-height:72px; padding:10px 16px; }
     .cc-ad-active article small { color:#64748b; font-size:.68rem; text-transform:uppercase; }
-    .cc-ad-dashboard-card { display:grid; grid-template-columns:minmax(220px,38%) minmax(0,1fr) auto; align-items:center; gap:16px; width:100%; min-height:176px; padding:8px 12px 8px 8px; border:1px solid #e2e8f0; border-radius:14px; background:#fff; box-shadow:0 6px 18px rgba(15,23,42,.08); color:#0f172a; text-decoration:none; }
-    .cc-ad-dashboard-image { width:100%; height:160px; overflow:hidden; border-radius:12px; background:#fff; }
+    .cc-ad-dashboard-card { width:100%; max-width:none; height:158px; display:grid; grid-template-columns:30% 50% 20%; align-items:center; overflow:hidden; box-sizing:border-box; gap:0; padding:0; border:1px solid #e2e8f0; border-radius:14px; background:var(--panel-bg,#fff); box-shadow:0 4px 14px rgba(15,23,42,.07); color:var(--text-primary,#0f172a); text-decoration:none; }
+    .cc-ad-dashboard-image { width:100%; height:158px; overflow:hidden; border-radius:14px 0 0 14px; background:var(--panel-bg,#fff); padding:8px; box-sizing:border-box; }
     .cc-ad-dashboard-image img { width:100%; height:100%; display:block; object-fit:contain; object-position:center; background:#fff; }
     .cc-ad-dashboard-image a { display:block; width:100%; height:100%; }
-    .cc-ad-dashboard-copy { min-width:0; display:grid; gap:4px; }
+    .cc-ad-dashboard-copy { min-width:0; display:grid; gap:3px; align-content:center; padding:12px 18px; }
     .cc-ad-dashboard-copy small { color:#b45309; font-size:.68rem; font-weight:900; letter-spacing:.12em; text-transform:uppercase; }
     .cc-ad-dashboard-copy h2 { margin:0; color:#0f172a; font-size:1.18rem; line-height:1.2; }
     .cc-ad-dashboard-copy p { margin:0; color:#475569; font-size:.84rem; line-height:1.35; }
     .cc-ad-dashboard-details { display:flex; flex-wrap:wrap; gap:8px 14px; color:#64748b; font-size:.78rem; }
     .cc-ad-dashboard-details span { display:inline-flex; align-items:center; gap:5px; }
-    .cc-ad-dashboard-cta { display:inline-flex; min-width:150px; min-height:48px; align-items:center; justify-content:center; border-radius:12px; background:#d62839; color:#fff; font-weight:800; text-decoration:none; box-shadow:0 8px 18px rgba(214,40,57,.22); }
+    .cc-ad-dashboard-cta { display:inline-flex; justify-self:center; width:calc(100% - 24px); max-width:180px; min-height:50px; align-items:center; justify-content:center; border-radius:12px; background:#d62839; color:#fff; font-weight:800; text-decoration:none; box-shadow:0 6px 14px rgba(214,40,57,.18); }
     .cc-ad-dashboard-cta:hover { background:#be123c; color:#fff; }
-    @media (max-width:900px) { .cc-ad-dashboard-card { grid-template-columns:minmax(180px,36%) minmax(0,1fr) minmax(130px,auto); gap:12px; } .cc-ad-dashboard-cta { min-width:130px; } }
-    @media (max-width:640px) { .page-shell, .live-shell { padding-top:4px !important; } .cc-ad-slot { min-height:0; margin:4px auto 6px; } .cc-ad-dashboard-card { grid-template-columns:minmax(0,1fr); gap:0; min-height:0; padding:0; border:0; border-radius:12px; background:transparent; box-shadow:none; } .cc-ad-dashboard-image { height:150px; max-height:150px; border-radius:12px; } .cc-ad-dashboard-copy { display:none !important; } .cc-ad-dashboard-details { display:none !important; } .cc-ad-dashboard-cta { display:none !important; } }
+    html[data-theme="dark"] .cc-ad-dashboard-card { border-color:#334155; background:#172033; color:#e5edf7; box-shadow:0 8px 22px rgba(0,0,0,.24); }
+    html[data-theme="dark"] .cc-ad-dashboard-copy h2 { color:#f8fafc; }
+    html[data-theme="dark"] .cc-ad-dashboard-copy p,
+    html[data-theme="dark"] .cc-ad-dashboard-details { color:#cbd5e1; }
+    @media (max-width:900px) { .cc-ad-dashboard-card { grid-template-columns:34% 46% 20%; } .cc-ad-dashboard-copy { padding:10px 14px; } .cc-ad-dashboard-cta { max-width:150px; } }
+    @media (max-width:600px) { html,body { overflow-x:clip; } .page-shell, .live-shell { padding-top:4px !important; } .cc-ad-slot { min-height:0; margin:4px auto 6px; overflow:visible; } .cc-ad-dashboard-card { display:flex; flex-direction:column; height:auto; min-height:0; width:100%; padding:10px; gap:8px; box-sizing:border-box; border:1px solid #e2e8f0; border-radius:14px; background:var(--panel-bg,#fff); box-shadow:0 4px 14px rgba(15,23,42,.07); overflow:hidden; } .cc-ad-dashboard-image { width:100%; height:auto; max-height:180px; padding:0; border-radius:10px; } .cc-ad-dashboard-image a { height:auto; } .cc-ad-dashboard-image img { width:100%; height:auto; max-height:180px; } .cc-ad-dashboard-copy { width:100%; padding:2px 2px 0; } .cc-ad-dashboard-copy h2 { font-size:1.08rem; } .cc-ad-dashboard-copy p { font-size:.82rem; } .cc-ad-dashboard-details { font-size:.76rem; } .cc-ad-dashboard-cta { width:100%; max-width:none; min-height:50px; } }
   `;
   document.head.appendChild(style);
 
@@ -86,7 +91,7 @@
       phone ? `<span><b aria-hidden="true">☎</b>${phone}</span>` : "",
     ].filter(Boolean).join("");
     const card = `
-      <article class="cc-ad-dashboard-card">
+      <article class="cc-ad-dashboard-card dashboard-ad-banner">
         <div class="cc-ad-dashboard-image">${imageDestination ? `<a href="${esc(imageDestination)}" ${phoneUrl && !clickUrl ? `aria-label="Call ${title || "advertiser"}"` : `target="_blank" rel="sponsored noopener" aria-label="${title || "Advertisement"} website"`}>${image ? `<img src="${esc(image)}" alt="${title || "Advertisement"}" />` : `<div class="cc-ad-placeholder"><small>Advertisement</small>${title ? `<strong>${title}</strong>` : ""}</div>`}</a>` : `<div>${image ? `<img src="${esc(image)}" alt="${title || "Advertisement"}" />` : `<div class="cc-ad-placeholder"><small>Advertisement</small>${title ? `<strong>${title}</strong>` : ""}</div>`}</div>`}</div>
         <div class="cc-ad-dashboard-copy">
           <small>Sponsored</small>
@@ -94,7 +99,7 @@
           ${description ? `<p>${description}</p>` : ""}
           ${details ? `<div class="cc-ad-dashboard-details">${details}</div>` : ""}
         </div>
-        ${destination ? `<a class="cc-ad-dashboard-cta" href="${esc(destination)}" ${phoneUrl ? 'aria-label="Call advertiser"' : 'target="_blank" rel="sponsored noopener"'}>${ctaText}</a>` : `<span class="cc-ad-dashboard-cta">${ctaText}</span>`}
+        ${destination ? `<a class="cc-ad-dashboard-cta ad-cta" href="${esc(destination)}" ${phoneUrl ? 'aria-label="Call advertiser"' : 'target="_blank" rel="sponsored noopener"'}>${ctaText}</a>` : `<span class="cc-ad-dashboard-cta ad-cta">${ctaText}</span>`}
       </article>`;
     return card;
   }

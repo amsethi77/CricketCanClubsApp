@@ -1,5 +1,17 @@
 /* Signed-in Home (/dashboard overview), v2. Everything is scoped to body[data-dashboard-widget="overview"]. */
 
+.player-profile-link,
+.rank-player-link {
+  text-decoration: none !important;
+  text-underline-offset: 0;
+}
+.player-profile-link:hover,
+.player-profile-link:focus-visible,
+.rank-player-link:hover,
+.rank-player-link:focus-visible {
+  text-decoration: none !important;
+}
+
 /* ---------- Hide panels that duplicate the navbar / other pages ---------- */
 body[data-dashboard-widget="overview"] .dashboard-live-panel,
 body[data-dashboard-widget="overview"] .widget-launcher-panel,

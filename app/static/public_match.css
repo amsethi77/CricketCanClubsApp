@@ -9,6 +9,10 @@
   .public-scorecard-shell > .cc-ad-slot-live-scorecard {
     width: 100%;
   }
+  .cc-ad-slot {
+    min-height: 0;
+    margin: 4px 0 6px;
+  }
 }
 
 .pm-app {
@@ -1663,8 +1667,8 @@
 /* Advertisement rotation placeholders */
 .cc-ad-slot {
   width: 100%;
-  min-height: 72px;
-  margin: 8px 0;
+  min-height: 158px;
+  margin: 6px 0;
 }
 
 .cc-ad {

@@ -3785,13 +3785,12 @@ button:hover,
 
 .player-profile-link {
   color: inherit;
-  text-decoration: underline;
-  text-decoration-color: rgba(33, 91, 170, 0.45);
-  text-underline-offset: 3px;
+  text-decoration: none;
 }
 
 .player-profile-link:hover {
-  text-decoration-color: currentColor;
+  color: #1d4ed8;
+  text-decoration: none;
 }
 
 .clickable-card {
