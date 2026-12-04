@@ -9036,7 +9036,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
                       <h2>Advertisements</h2>
                     </div>
                   </div>
-                  <p class="lede">Advertisements rotate every 30 seconds on the selected public or signed-in page. A single ad stays displayed until expiry. Configure location, duration and CAD charges here.</p>
+                  <p class="lede">Advertisements rotate every 15 seconds on the selected public or signed-in page. A single ad stays displayed until expiry. Configure location, duration and CAD charges here.</p>
                   <form id="adminAdvertisementForm" class="form-grid">
                     <label class="profile-field"><span>Title (optional)</span><input id="adminAdTitle" type="text" maxlength="120" placeholder="Optional advertisement title" /></label>
                     <label class="profile-field"><span>Image URL</span><input id="adminAdImageUrl" type="url" placeholder="https://..." /></label>
@@ -10232,7 +10232,7 @@ def admin_advertisements(x_auth_token: str | None = Header(default=None)) -> dic
     ensure_auth_schema()
     with _auth_connection() as connection:
         rows = connection.execute("SELECT * FROM app_advertisements ORDER BY active DESC, starts_at DESC, id DESC").fetchall()
-    return {"advertisements": [_ad_row_view(row) for row in rows], "rotation_seconds": 30}
+    return {"advertisements": [_ad_row_view(row) for row in rows], "rotation_seconds": 15}
 
 
 @app.post("/api/admin/advertisements")
@@ -10426,7 +10426,7 @@ def public_advertisements(
                     "address", "phone", "cta_text", "placement", "target_scope",
                 )
             })
-    return {"advertisements": visible, "rotation_seconds": 30}
+    return {"advertisements": visible, "rotation_seconds": 15}
 
 
 @app.get("/api/auth/roles")
