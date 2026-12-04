@@ -103,6 +103,7 @@ This section captures the user requirements in the order they were given and ref
 - "Replace advertisement website/call text with icons." Website advertisements show a globe icon; telephone advertisements show a green phone icon. Both remain clickable destinations and render as compact 56px icon actions.
 - "On mobile hide advertisement title, Sponsored text and globe/phone icons." Mobile cards show only the complete linked advertisement image; no copy or CTA icon is rendered.
 - "On mobile show only a phone icon over the image when a phone number is provided." Mobile phone-enabled ads show a green 44px telephone icon over the lower-right of the image and link to `tel:`. Ads without a phone number show no overlay.
+- "Hide phone and globe icons on mobile; keep only the linked image." Mobile cards render no phone/globe overlay elements. The image remains the only ad action and links to the phone or website destination.
 - "For mobile, show phone icon when provided and globe icon for website ads." A mobile phone-enabled ad shows a green lower-right phone icon; if it has no phone but has a website, it shows a red lower-right globe icon; the overlay links to `tel:` or the website.
 - "Set the Ad rotation time to 15 seconds." Eligible advertisements stay for 15 seconds each. A placement with one eligible ad remains static until expiry. A placement with two or more eligible ads cycles in order every 15 seconds.
 - "Monthly is missing." Add `Monthly` to Advertisement expiry choices. A monthly advertisement expires 30 days after its start date unless a custom expiry date is provided.
@@ -1869,6 +1870,7 @@ data (`/home/site/cricketcanclubs/cricketclubapp.db`), Key Vault (Gemini key) an
 
 ## Change log
 
+- 2026-12-04: **Mobile advertisement icons removed** (Amit: "hide phone and globe icon"). Mobile ad cards now contain only the complete linked image. Both phone and globe overlay elements are removed and hidden at 600px and below.
 - 2026-12-04: **Navbar player search opens Player Profile** (Amit: "search for a player takes to ranking page"). Global navbar/mobile drawer player results now navigate to `/players/<id>` for signed-in and public visitors. Pressing Enter opens the first returned result. Player search result IDs come from the existing public search API.
 - 2026-12-04: **Advertisement rotation reduced to 15 seconds** (Amit: "set the Ad rotation time to 15 seconds"). Direct advertisements now rotate every 15000 ms. Public and admin APIs report `rotation_seconds: 15`; single eligible ads remain static until expiry.
 - 2026-12-04: **Mobile ad conditional phone/globe overlays** (Amit: "phone icon if provided, otherwise website globe"). Phone ads show a green lower-right phone icon; website-only ads show a red lower-right globe icon. Each overlay preserves its own destination.
