@@ -25,14 +25,16 @@
     .cc-ad-dashboard-copy p { margin:0; color:#475569; font-size:.84rem; line-height:1.35; }
     .cc-ad-dashboard-details { display:flex; flex-wrap:wrap; gap:8px 14px; color:#64748b; font-size:.78rem; }
     .cc-ad-dashboard-details span { display:inline-flex; align-items:center; gap:5px; }
-    .cc-ad-dashboard-cta { display:inline-flex; justify-self:center; width:calc(100% - 24px); max-width:180px; min-height:50px; align-items:center; justify-content:center; border-radius:12px; background:#d62839; color:#fff; font-weight:800; text-decoration:none; box-shadow:0 6px 14px rgba(214,40,57,.18); }
+    .cc-ad-dashboard-cta { display:inline-flex; justify-self:center; width:56px; height:56px; min-height:56px; align-items:center; justify-content:center; border-radius:50%; background:#d62839; color:#fff; font-weight:800; text-decoration:none; box-shadow:0 6px 14px rgba(214,40,57,.18); }
+    .cc-ad-dashboard-cta.is-phone { background:#16803a; box-shadow:0 6px 14px rgba(22,128,58,.20); }
+    .cc-ad-dashboard-cta svg { width:26px; height:26px; display:block; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
     .cc-ad-dashboard-cta:hover { background:#be123c; color:#fff; }
     html[data-theme="dark"] .cc-ad-dashboard-card { border-color:#334155; background:#172033; color:#e5edf7; box-shadow:0 8px 22px rgba(0,0,0,.24); }
     html[data-theme="dark"] .cc-ad-dashboard-copy h2 { color:#f8fafc; }
     html[data-theme="dark"] .cc-ad-dashboard-copy p,
     html[data-theme="dark"] .cc-ad-dashboard-details { color:#cbd5e1; }
     @media (max-width:900px) { .cc-ad-dashboard-card { grid-template-columns:34% 46% 20%; } .cc-ad-dashboard-copy { padding:10px 14px; } .cc-ad-dashboard-cta { max-width:150px; } }
-    @media (max-width:600px) { html,body { overflow-x:clip; } .page-shell, .live-shell { padding-top:4px !important; } .cc-ad-slot { min-height:0; margin:4px auto 6px; overflow:visible; } .cc-ad-dashboard-card { display:flex; flex-direction:column; height:auto; min-height:0; width:100%; padding:10px; gap:8px; box-sizing:border-box; border:1px solid #e2e8f0; border-radius:14px; background:var(--panel-bg,#fff); box-shadow:0 4px 14px rgba(15,23,42,.07); overflow:hidden; } .cc-ad-dashboard-image { width:100%; height:auto; max-height:180px; padding:0; border-radius:10px; } .cc-ad-dashboard-image a { height:auto; } .cc-ad-dashboard-image img { width:100%; height:auto; max-height:180px; } .cc-ad-dashboard-copy { width:100%; padding:2px 2px 0; } .cc-ad-dashboard-copy h2 { font-size:1.08rem; } .cc-ad-dashboard-copy p { font-size:.82rem; } .cc-ad-dashboard-details { font-size:.76rem; } .cc-ad-dashboard-cta { width:100%; max-width:none; min-height:50px; } }
+    @media (max-width:600px) { html,body { overflow-x:clip; } .page-shell, .live-shell { padding-top:4px !important; } .cc-ad-slot { min-height:0; margin:4px auto 6px; overflow:visible; } .cc-ad-dashboard-card { display:flex; flex-direction:column; height:auto; min-height:0; width:100%; padding:10px; gap:8px; box-sizing:border-box; border:1px solid #e2e8f0; border-radius:14px; background:var(--panel-bg,#fff); box-shadow:0 4px 14px rgba(15,23,42,.07); overflow:hidden; } .cc-ad-dashboard-image { width:100%; height:auto; max-height:180px; padding:0; border-radius:10px; } .cc-ad-dashboard-image a { height:auto; } .cc-ad-dashboard-image img { width:100%; height:auto; max-height:180px; } .cc-ad-dashboard-copy { width:100%; padding:2px 2px 0; } .cc-ad-dashboard-copy h2 { font-size:1.08rem; } .cc-ad-dashboard-copy p { font-size:.82rem; } .cc-ad-dashboard-details { font-size:.76rem; } .cc-ad-dashboard-cta { width:56px; max-width:56px; min-height:56px; align-self:center; } }
   `;
   document.head.appendChild(style);
 
@@ -73,15 +75,22 @@
     return digits ? `tel:${digits}` : "";
   }
 
+  function globeIcon() {
+    return `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"></path></svg>`;
+  }
+
+  function phoneIcon() {
+    return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.1 3.5 10 8.2 7.8 10c1.2 2.5 3.1 4.4 5.6 5.6l1.8-2.2 4.7 2.9-.7 3.2c-.2.9-1 1.5-1.9 1.5C10 20.7 3.3 14 3 6.2c0-.9.6-1.7 1.5-1.9l2.6-.8z"></path></svg>`;
+  }
+
   function dashboardCard(ad) {
     const image = safeHttpUrl(ad.image_url);
     const clickUrl = safeHttpUrl(ad.click_url);
     const phoneUrl = phoneLink(ad.phone);
     const imageDestination = clickUrl || phoneUrl;
-    const ctaTextRaw = String(ad.cta_text || "").trim();
-    const prefersPhone = /\b(call|phone|order)\b/i.test(ctaTextRaw);
-    const destination = prefersPhone && phoneUrl ? phoneUrl : (phoneUrl ? phoneUrl : clickUrl);
-    const ctaText = esc(phoneUrl ? "Call to order" : (ad.cta_text || "Visit Website"));
+    const destination = phoneUrl || clickUrl;
+    const ctaKind = phoneUrl ? "phone" : "web";
+    const ctaIcon = phoneUrl ? phoneIcon() : globeIcon();
     const description = esc(ad.description || "");
     const address = esc(ad.address || "");
     const phone = esc(ad.phone || "");
@@ -99,7 +108,7 @@
           ${description ? `<p>${description}</p>` : ""}
           ${details ? `<div class="cc-ad-dashboard-details">${details}</div>` : ""}
         </div>
-        ${destination ? `<a class="cc-ad-dashboard-cta ad-cta" href="${esc(destination)}" ${phoneUrl ? 'aria-label="Call advertiser"' : 'target="_blank" rel="sponsored noopener"'}>${ctaText}</a>` : `<span class="cc-ad-dashboard-cta ad-cta">${ctaText}</span>`}
+        ${destination ? `<a class="cc-ad-dashboard-cta ad-cta ${ctaKind === "phone" ? "is-phone" : "is-web"}" href="${esc(destination)}" ${phoneUrl ? 'aria-label="Call advertiser"' : 'target="_blank" rel="sponsored noopener" aria-label="Visit advertiser website"'}>${ctaIcon}</a>` : `<span class="cc-ad-dashboard-cta ad-cta ${ctaKind === "phone" ? "is-phone" : "is-web"}" aria-hidden="true">${ctaIcon}</span>`}
       </article>`;
     return card;
   }
