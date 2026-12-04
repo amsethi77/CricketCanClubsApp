@@ -27,7 +27,7 @@
     .cc-ad-dashboard-cta { display:inline-flex; min-width:150px; min-height:48px; align-items:center; justify-content:center; border-radius:12px; background:#d62839; color:#fff; font-weight:800; text-decoration:none; box-shadow:0 8px 18px rgba(214,40,57,.22); }
     .cc-ad-dashboard-cta:hover { background:#be123c; color:#fff; }
     @media (max-width:900px) { .cc-ad-dashboard-card { grid-template-columns:minmax(180px,36%) minmax(0,1fr) minmax(130px,auto); gap:12px; } .cc-ad-dashboard-cta { min-width:130px; } }
-    @media (max-width:640px) { .page-shell, .live-shell { padding-top:4px !important; } .cc-ad-slot { min-height:0; margin:4px auto 6px; } .cc-ad-dashboard-card { grid-template-columns:minmax(0,1fr); gap:6px; min-height:0; padding:8px; border-radius:12px; } .cc-ad-dashboard-image { height:150px; max-height:150px; border-radius:12px; } .cc-ad-dashboard-copy { min-width:0; display:grid; } .cc-ad-dashboard-copy small { display:none; } .cc-ad-dashboard-copy h2 { font-size:1rem; } .cc-ad-dashboard-copy p { font-size:.78rem; } .cc-ad-dashboard-details { display:none; } .cc-ad-dashboard-cta { display:none !important; } }
+    @media (max-width:640px) { .page-shell, .live-shell { padding-top:4px !important; } .cc-ad-slot { min-height:0; margin:4px auto 6px; } .cc-ad-dashboard-card { grid-template-columns:minmax(0,1fr); gap:0; min-height:0; padding:0; border:0; border-radius:12px; background:transparent; box-shadow:none; } .cc-ad-dashboard-image { height:150px; max-height:150px; border-radius:12px; } .cc-ad-dashboard-copy { display:none !important; } .cc-ad-dashboard-details { display:none !important; } .cc-ad-dashboard-cta { display:none !important; } }
   `;
   document.head.appendChild(style);
 
@@ -80,16 +80,17 @@
     const description = esc(ad.description || "");
     const address = esc(ad.address || "");
     const phone = esc(ad.phone || "");
+    const title = esc(ad.title || "");
     const details = [
       address ? `<span><b aria-hidden="true">📍</b>${address}</span>` : "",
       phone ? `<span><b aria-hidden="true">☎</b>${phone}</span>` : "",
     ].filter(Boolean).join("");
     const card = `
       <article class="cc-ad-dashboard-card">
-        <div class="cc-ad-dashboard-image">${imageDestination ? `<a href="${esc(imageDestination)}" ${phoneUrl && !clickUrl ? `aria-label="Call ${esc(ad.title)}"` : `target="_blank" rel="sponsored noopener" aria-label="${esc(ad.title)} website"`}>${image ? `<img src="${esc(image)}" alt="${esc(ad.title)}" />` : `<div class="cc-ad-placeholder"><small>Advertisement</small><strong>${esc(ad.title)}</strong></div>`}</a>` : `<div>${image ? `<img src="${esc(image)}" alt="${esc(ad.title)}" />` : `<div class="cc-ad-placeholder"><small>Advertisement</small><strong>${esc(ad.title)}</strong></div>`}</div>`}</div>
+        <div class="cc-ad-dashboard-image">${imageDestination ? `<a href="${esc(imageDestination)}" ${phoneUrl && !clickUrl ? `aria-label="Call ${title || "advertiser"}"` : `target="_blank" rel="sponsored noopener" aria-label="${title || "Advertisement"} website"`}>${image ? `<img src="${esc(image)}" alt="${title || "Advertisement"}" />` : `<div class="cc-ad-placeholder"><small>Advertisement</small>${title ? `<strong>${title}</strong>` : ""}</div>`}</a>` : `<div>${image ? `<img src="${esc(image)}" alt="${title || "Advertisement"}" />` : `<div class="cc-ad-placeholder"><small>Advertisement</small>${title ? `<strong>${title}</strong>` : ""}</div>`}</div>`}</div>
         <div class="cc-ad-dashboard-copy">
           <small>Sponsored</small>
-          <h2>${esc(ad.title)}</h2>
+          ${title ? `<h2>${title}</h2>` : ""}
           ${description ? `<p>${description}</p>` : ""}
           ${details ? `<div class="cc-ad-dashboard-details">${details}</div>` : ""}
         </div>

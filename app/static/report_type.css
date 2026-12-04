@@ -152,6 +152,54 @@
   white-space: nowrap;
 }
 
+@media (max-width: 600px) {
+  .public-rankings-page .custom-table :is(td, th):first-child {
+    width: 30px !important;
+    min-width: 30px !important;
+    max-width: 30px !important;
+    text-align: center !important;
+  }
+  .public-rankings-page #rankingsBatting table :is(td, th):nth-child(2),
+  .public-rankings-page #rankingsBowling table :is(td, th):nth-child(2),
+  .public-rankings-page #rankingsFielding table :is(td, th):nth-child(2) {
+    width: 116px !important;
+  }
+  .public-rankings-page #rankingsBatting table :is(td, th):nth-child(3),
+  .public-rankings-page #rankingsBowling table :is(td, th):nth-child(3),
+  .public-rankings-page #rankingsFielding table :is(td, th):nth-child(3) {
+    width: 52px !important;
+  }
+  .public-rankings-page #rankingsBatting table :is(td, th):nth-child(4),
+  .public-rankings-page #rankingsBowling table :is(td, th):nth-child(4),
+  .public-rankings-page #rankingsFielding table :is(td, th):nth-child(4) {
+    width: 36px !important;
+  }
+  .public-rankings-page #rankingsBatting table :is(td, th):nth-child(5),
+  .public-rankings-page #rankingsBowling table :is(td, th):nth-child(5),
+  .public-rankings-page #rankingsFielding table :is(td, th):nth-child(5) {
+    width: 34px !important;
+  }
+  .public-rankings-page #rankingsClubs table :is(td, th):first-child {
+    width: 30px !important;
+    min-width: 30px !important;
+    max-width: 30px !important;
+  }
+  .public-rankings-page #rankingsClubs table :is(td, th):nth-child(2) {
+    width: 72px !important;
+  }
+  .public-rankings-page #rankingsClubs table :is(td, th):nth-child(3),
+  .public-rankings-page #rankingsClubs table :is(td, th):nth-child(4),
+  .public-rankings-page #rankingsClubs table :is(td, th):nth-child(6) {
+    display: none !important;
+  }
+  .public-rankings-page #rankingsClubs table :is(td, th):nth-child(7) {
+    width: 96px !important;
+  }
+  .public-rankings-page .rank-player-link {
+    max-width: 82px !important;
+  }
+}
+
 /* Page titles use a consistent, compact 18px size. */
 html body :is(.page-shell, .live-shell, .fixtures-shell, .home-shell, .scorecards-shell) h1:is(.fixtures-title, .template-title, .sports-title),
 html body :is(.page-shell, .live-shell, .fixtures-shell, .scorecards-shell) .panel-head h1:not(.clubs-greeting) {

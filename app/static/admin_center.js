@@ -1589,7 +1589,7 @@ function renderAdvertisements(advertisements = []) {
   advertisementCache = advertisements;
   box.innerHTML = advertisements.length ? advertisements.map((ad) => `
     <article class="detail-card" data-ad-id="${escapeHtml(ad.id)}">
-      <strong>${escapeHtml(ad.title)}</strong>
+      <strong>${escapeHtml(ad.title || "Untitled advertisement")}</strong>
       <p class="lede">${escapeHtml(ad.placement.replace("_", " "))} · ${escapeHtml(ad.target_scope.replace("_", " "))} · ${ad.active ? "Active" : "Paused"} · C$${Number(ad.charge_cad || 0).toFixed(2)} CAD</p>
       ${ad.description ? `<p>${escapeHtml(ad.description)}</p>` : ""}
       ${ad.address ? `<small>${escapeHtml(ad.address)}</small><br />` : ""}

@@ -34,25 +34,57 @@
         .public-rankings-page .custom-table th,
         .public-rankings-page .custom-table td { padding-left: 3px !important; padding-right: 3px !important; font-size: 0.72rem; }
         .public-rankings-page .custom-table th:first-child,
-        .public-rankings-page .custom-table td:first-child { width: 38px; }
+        .public-rankings-page .custom-table td:first-child { width: 34px !important; text-align: center; }
         .public-rankings-page .custom-table th:nth-child(2),
-        .public-rankings-page .custom-table td:nth-child(2) { width: 112px; }
-        .public-rankings-page .rank-player { gap: 5px; }
+        .public-rankings-page .custom-table td:nth-child(2) { width: 142px; }
+        .public-rankings-page .rank-player { gap: 4px; width: 100%; }
         .public-rankings-page .rank-avatar,
         .public-rankings-page .rank-trophy { flex-basis: 28px; width: 28px; height: 28px; }
-        .public-rankings-page .rank-player-link { max-width: 68px; }
-        .public-rankings-page .rank-sparkline { width: 34px; height: 18px; margin-left: 2px; }
+        .public-rankings-page .rank-player-link { max-width: 64px; white-space: normal; line-height: 1.12; font-size: 0.68rem; }
+        .public-rankings-page .rank-avatar,
+        .public-rankings-page .rank-trophy { flex-basis: 24px; width: 24px; height: 24px; }
+        .public-rankings-page .rank-sparkline { width: 18px; height: 14px; margin-left: 4px !important; margin-right: 0; flex: 0 0 18px; }
+        .public-rankings-page .custom-table td.numeric-data { white-space: nowrap; overflow: visible; letter-spacing: -0.02em; }
+        .public-rankings-page #rankingsBatting table td:nth-child(3),
+        .public-rankings-page #rankingsBowling table td:nth-child(3),
+        .public-rankings-page #rankingsFielding table td:nth-child(3) { padding-left: 1px !important; padding-right: 1px !important; }
+        .public-rankings-page #rankingsBatting table th:nth-child(3),
+        .public-rankings-page #rankingsBatting table td:nth-child(3),
+        .public-rankings-page #rankingsBowling table th:nth-child(3),
+        .public-rankings-page #rankingsBowling table td:nth-child(3),
+        .public-rankings-page #rankingsFielding table th:nth-child(3),
+        .public-rankings-page #rankingsFielding table td:nth-child(3) { width: 54px !important; }
+        .public-rankings-page #rankingsBatting table th:nth-child(4),
+        .public-rankings-page #rankingsBatting table td:nth-child(4),
+        .public-rankings-page #rankingsBowling table th:nth-child(4),
+        .public-rankings-page #rankingsBowling table td:nth-child(4),
+        .public-rankings-page #rankingsFielding table th:nth-child(4),
+        .public-rankings-page #rankingsFielding table td:nth-child(4) { width: 38px !important; }
         .public-rankings-page #rankingsClubs table th:nth-child(5),
         .public-rankings-page #rankingsClubs table td:nth-child(5),
+        .public-rankings-page #rankingsClubs table th:nth-child(6),
+        .public-rankings-page #rankingsClubs table td:nth-child(6),
         .public-rankings-page #rankingsClubs table th:nth-child(8),
         .public-rankings-page #rankingsClubs table td:nth-child(8) { display: none; }
+        .public-rankings-page #rankingsClubs table th:first-child,
+        .public-rankings-page #rankingsClubs table td:first-child { width: 30px !important; }
         .public-rankings-page #rankingsClubs table th:nth-child(2),
-        .public-rankings-page #rankingsClubs table td:nth-child(2) { width: 118px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .public-rankings-page #rankingsClubs table td:nth-child(2) { width: 72px; white-space: nowrap; overflow: visible; text-overflow: clip; font-weight: 800; }
+        .public-rankings-page #rankingsClubs table th:nth-child(3),
+        .public-rankings-page #rankingsClubs table td:nth-child(3),
+        .public-rankings-page #rankingsClubs table th:nth-child(4),
+        .public-rankings-page #rankingsClubs table td:nth-child(4),
+        .public-rankings-page #rankingsClubs table th:nth-child(6),
+        .public-rankings-page #rankingsClubs table td:nth-child(6) { width: 38px; }
+        .public-rankings-page #rankingsClubs table th:nth-child(7),
+        .public-rankings-page #rankingsClubs table td:nth-child(7) { width: 96px; }
+        .public-rankings-page #rankingsClubs .club-form { flex-wrap: nowrap; gap: 2px; }
+        .public-rankings-page #rankingsClubs .club-form span { width: 16px; height: 16px; font-size: 0.58rem; }
         .public-rankings-page #rankingsClubs table th:nth-child(n+3),
         .public-rankings-page #rankingsClubs table td:nth-child(n+3) { text-align: center; }
       }
     </style>
-    <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
+    <link rel="stylesheet" href="/assets/report_type.css?v=20261204rankingsspacing" />
   </head>
   <body class="public-rankings-page">
     <main class="fixtures-shell">
@@ -128,6 +160,6 @@
     </main>
     <script src="/assets/public_header.js?v=20261127a"></script>
     <script src="/assets/share.js?v=20261129a"></script>
-    <script src="/assets/rankings.js?v=20261204scorecardclubcodes"></script>
+    <script src="/assets/rankings.js?v=20261204rankingsspacing"></script>
   </body>
 </html>

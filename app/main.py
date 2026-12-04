@@ -9038,7 +9038,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
                   </div>
                   <p class="lede">Advertisements rotate every 30 seconds on the selected public or signed-in page. A single ad stays displayed until expiry. Configure location, duration and CAD charges here.</p>
                   <form id="adminAdvertisementForm" class="form-grid">
-                    <label class="profile-field"><span>Title</span><input id="adminAdTitle" type="text" maxlength="120" required /></label>
+                    <label class="profile-field"><span>Title (optional)</span><input id="adminAdTitle" type="text" maxlength="120" placeholder="Optional advertisement title" /></label>
                     <label class="profile-field"><span>Image URL</span><input id="adminAdImageUrl" type="url" placeholder="https://..." /></label>
                     <label class="profile-field"><span>Click-through URL</span><input id="adminAdClickUrl" type="url" placeholder="https://..." /></label>
                     <label class="profile-field profile-field-wide"><span>Description</span><input id="adminAdDescription" type="text" maxlength="240" placeholder="Pizza, shawarma and more" /></label>
@@ -9077,7 +9077,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <script src="/assets/multipage.js?v=20261201tableguard"></script>
         <script src="/assets/scorecard_view.js?v=20261120a"></script>
         <script src="/assets/scorecard.js?v=20261123a"></script>
-        <script src="/assets/admin_center.js?v=20261204adeditcancel"></script>
+        <script src="/assets/admin_center.js?v=20261204adoptional"></script>
         <script src="/assets/admin_whatsapp.js?v=20261117b"></script>
         <script src="/assets/admin_reread.js?v=20261024a"></script>
         <script src="/assets/admin_clubs.js?v=20261203clubscope"></script>
@@ -10247,8 +10247,6 @@ def create_advertisement(request: AdvertisementUpsertRequest, x_auth_token: str 
     address = " ".join(str(request.address or "").split())[:240]
     phone = " ".join(str(request.phone or "").split())[:40]
     cta_text = " ".join(str(request.cta_text or "").split())[:40] or "Visit Website"
-    if not title:
-        raise HTTPException(status_code=400, detail="Enter an advertisement title.")
     placement = str(request.placement or "live").strip().lower()
     if placement not in {"all", "live", "dashboard", "player_profile"}:
         raise HTTPException(status_code=400, detail="Choose All 3 placements, live, dashboard or player_profile.")
@@ -10296,8 +10294,6 @@ def update_advertisement(ad_id: int, request: AdvertisementUpsertRequest, x_auth
     if _effective_role_name(user_row, current_club_id) != "superadmin":
         raise HTTPException(status_code=403, detail="Only the superadmin can manage advertisements.")
     title = " ".join(str(request.title or "").split())[:120]
-    if not title:
-        raise HTTPException(status_code=400, detail="Enter an advertisement title.")
     placement = str(request.placement or "live").strip().lower()
     if placement not in {"all", "live", "dashboard", "player_profile"}:
         raise HTTPException(status_code=400, detail="Choose All 3 placements, live, dashboard or player_profile.")
