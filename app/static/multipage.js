@@ -35,7 +35,7 @@
   }
   if (document.querySelector('script[src^="/assets/site_tools.js"]')) return;
   const script = document.createElement("script");
-  script.src = "/assets/site_tools.js?v=20261028a";
+  script.src = "/assets/site_tools.js?v=20261204playerprofile";
   document.head.appendChild(script);
 })();
 

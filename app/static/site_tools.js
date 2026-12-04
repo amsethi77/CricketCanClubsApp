@@ -125,7 +125,7 @@
         const data = await response.json();
         if (input.value.trim() !== query) return; // a newer search is running
         const players = (data.players || []).map((p) =>
-          resultItem("/rankings", "👤", p.name, `${(p.clubs || []).join(", ") || "Player"} · ${p.runs} runs · ${p.wickets} wkts · ${p.matches} matches`)
+          resultItem(`/players/${encodeURIComponent(p.id || "")}`, "👤", p.name, `${(p.clubs || []).join(", ") || "Player"} · ${p.runs} runs · ${p.wickets} wkts · ${p.matches} matches`)
         );
         const clubs = (data.clubs || []).map((c) =>
           resultItem(`/clubs?q=${encodeURIComponent(c.name || "")}`, "🏏", c.name, [c.city, c.country].filter(Boolean).join(", ") || c.season || "Club")
@@ -144,6 +144,14 @@
     input.addEventListener("input", () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(run, 200);
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      const first = results.querySelector(".site-search-item");
+      if (first?.getAttribute("href")) {
+        event.preventDefault();
+        window.location.assign(first.getAttribute("href"));
+      }
     });
     return {
       reset() {
