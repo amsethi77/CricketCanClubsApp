@@ -18,6 +18,11 @@
     return `${left} · ${right}`;
   }
 
+  function teamName(match, side) {
+    if (side === "club") return match?.club_short_name || match?.club_name || "Club";
+    return match?.opponent_short_name || match?.opponent || "Opponent";
+  }
+
   function renderBalls(match) {
     const balls = Array.isArray(match?.recent_balls) ? match.recent_balls : [];
     if (!balls.length) {
@@ -36,7 +41,7 @@
         <div class="live-card-head">
           <div>
             <div class="live-pill"><span class="live-dot"></span><span>${escapeHtml(String(match.status || "Live").toUpperCase())}</span></div>
-            <h4>${escapeHtml(match.club_name || "Club")} vs ${escapeHtml(match.opponent || "Opponent")}</h4>
+            <h4>${escapeHtml(teamName(match, "club"))} vs ${escapeHtml(teamName(match, "opponent"))}</h4>
             <p>${escapeHtml(match.date_label || match.date || "Date TBD")} · ${escapeHtml(match.venue || "Venue TBD")} · ${escapeHtml(match.match_type || "Friendly")}</p>
           </div>
           <div class="live-score">${escapeHtml(scoreline(match))}</div>
@@ -68,7 +73,7 @@
     liveHeroFeatureEl.innerHTML = `
       <div class="live-feature-card">
         <div class="live-pill"><span class="live-dot"></span><span>${escapeHtml(String(match.status || "LIVE").toUpperCase())}</span></div>
-        <h2 style="margin:14px 0 8px;font-family:'Roboto',serif;font-size:clamp(1.8rem,4vw,3rem);">${escapeHtml(match.club_name || "Club")} vs ${escapeHtml(match.opponent || "Opponent")}</h2>
+        <h2 style="margin:14px 0 8px;font-family:'Roboto',serif;font-size:clamp(1.8rem,4vw,3rem);">${escapeHtml(teamName(match, "club"))} vs ${escapeHtml(teamName(match, "opponent"))}</h2>
         <p>${escapeHtml(match.date_label || match.date || "Date TBD")} · ${escapeHtml(match.venue || "Venue TBD")} · ${escapeHtml(match.match_type || "Friendly")}</p>
         <div class="live-score" style="margin-top:16px;">${escapeHtml(scoreline(match))}</div>
         <p style="margin-top:10px;">${escapeHtml(match.live_summary || match.result || "Live scorecard")}</p>

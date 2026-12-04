@@ -35,6 +35,7 @@ let trafficPeak;
 let trafficSeries;
 let trafficPeriod = "daily";
 let trafficData = null;
+let editingAdvertisementId = null;
 
 let payload = null;
 let auth = null;
@@ -1571,6 +1572,9 @@ function renderTraffic(period = trafficPeriod) {
   `).join("") : `<p class="empty-state">No visitor activity recorded for this period.</p>`;
 }
 
+let advertisementEditingId = null;
+let advertisementCache = [];
+
 function adListStatus(message, tone = "info") {
   const box = document.getElementById("adminAdvertisementStatus");
   if (!box) return;
@@ -1582,15 +1586,20 @@ function adListStatus(message, tone = "info") {
 function renderAdvertisements(advertisements = []) {
   const box = document.getElementById("adminAdvertisementList");
   if (!box) return;
+  advertisementCache = advertisements;
   box.innerHTML = advertisements.length ? advertisements.map((ad) => `
     <article class="detail-card" data-ad-id="${escapeHtml(ad.id)}">
       <strong>${escapeHtml(ad.title)}</strong>
       <p class="lede">${escapeHtml(ad.placement.replace("_", " "))} · ${escapeHtml(ad.target_scope.replace("_", " "))} · ${ad.active ? "Active" : "Paused"} · C$${Number(ad.charge_cad || 0).toFixed(2)} CAD</p>
+      ${ad.description ? `<p>${escapeHtml(ad.description)}</p>` : ""}
+      ${ad.address ? `<small>${escapeHtml(ad.address)}</small><br />` : ""}
+      ${ad.phone ? `<small>${escapeHtml(ad.phone)}</small><br />` : ""}
       ${ad.target_cities?.length ? `<small>Cities: ${escapeHtml(ad.target_cities.join(", "))}</small><br />` : ""}
       ${ad.target_regions?.length ? `<small>Regions: ${escapeHtml(ad.target_regions.join(", "))}</small><br />` : ""}
       <small>${escapeHtml(ad.starts_at)} → ${escapeHtml(ad.expires_at)}</small>
       ${ad.image_url ? `<p><a href="${escapeHtml(ad.image_url)}" target="_blank" rel="noopener">View advertisement image</a></p>` : ""}
       <div class="inline-actions">
+        <button class="secondary-button" type="button" data-ad-edit="${escapeHtml(ad.id)}">Edit</button>
         <button class="secondary-button" type="button" data-ad-toggle="${escapeHtml(ad.id)}">${ad.active ? "Pause" : "Activate"}</button>
         <button class="secondary-button" type="button" data-ad-delete="${escapeHtml(ad.id)}">Delete</button>
       </div>
@@ -1637,6 +1646,19 @@ async function refreshAll() {
 
 let adminCenterHandlersBound = false;
 
+function resetAdvertisementEdit(form) {
+  advertisementEditingId = null;
+  form?.reset();
+  const countries = document.getElementById("adminAdCountries");
+  const cta = document.getElementById("adminAdCtaText");
+  const save = document.getElementById("adminAdSave");
+  const cancel = document.getElementById("adminAdCancelEdit");
+  if (countries) countries.value = "Canada";
+  if (cta) cta.value = "Visit Website";
+  if (save) save.textContent = "Save advertisement";
+  if (cancel) cancel.hidden = true;
+}
+
 function bindAdminCenterHandlers() {
   if (adminCenterHandlersBound) return;
   adminCenterHandlersBound = true;
@@ -1667,6 +1689,10 @@ function bindAdminCenterHandlers() {
       title: document.getElementById("adminAdTitle").value.trim(),
       image_url: document.getElementById("adminAdImageUrl").value.trim(),
       click_url: document.getElementById("adminAdClickUrl").value.trim(),
+      description: document.getElementById("adminAdDescription").value.trim(),
+      address: document.getElementById("adminAdAddress").value.trim(),
+      phone: document.getElementById("adminAdPhone").value.trim(),
+      cta_text: document.getElementById("adminAdCtaText").value.trim() || "Visit Website",
       placement: document.getElementById("adminAdPlacement").value,
       target_scope: document.getElementById("adminAdScope").value,
       target_cities: split("adminAdCities"),
@@ -1676,16 +1702,22 @@ function bindAdminCenterHandlers() {
       starts_at: document.getElementById("adminAdStartsAt").value,
       expires_at: document.getElementById("adminAdExpiresAt").value,
       charge_cad: Number(document.getElementById("adminAdCharge").value || 0),
-      active: true,
+      active: advertisementEditingId
+        ? Boolean(advertisementCache.find((ad) => String(ad.id) === String(advertisementEditingId))?.active)
+        : true,
     };
     const button = document.getElementById("adminAdSave");
     button.disabled = true;
     adListStatus("Saving advertisement...", "warning");
     try {
-      await postJson("/api/admin/advertisements", payload, true);
-      adListStatus("Advertisement saved.", "success");
-      event.target.reset();
-      document.getElementById("adminAdCountries").value = "Canada";
+      if (advertisementEditingId) {
+        await putJson(`/api/admin/advertisements/${encodeURIComponent(advertisementEditingId)}`, payload, true);
+        adListStatus("Advertisement updated.", "success");
+      } else {
+        await postJson("/api/admin/advertisements", payload, true);
+        adListStatus("Advertisement saved.", "success");
+      }
+      resetAdvertisementEdit(event.target);
       await loadAdvertisements();
     } catch (error) {
       adListStatus(error.message || "Could not save advertisement.", "error");
@@ -1693,11 +1725,39 @@ function bindAdminCenterHandlers() {
       button.disabled = false;
     }
   });
+  document.getElementById("adminAdCancelEdit")?.addEventListener("click", () => {
+    resetAdvertisementEdit(document.getElementById("adminAdvertisementForm"));
+    adListStatus("Advertisement edit cancelled.", "info");
+  });
   document.getElementById("adminAdvertisementList")?.addEventListener("click", async (event) => {
     const toggle = event.target.closest("[data-ad-toggle]");
     const remove = event.target.closest("[data-ad-delete]");
+    const edit = event.target.closest("[data-ad-edit]");
     try {
-      if (toggle) {
+      if (edit) {
+        const ad = advertisementCache.find((item) => String(item.id) === String(edit.dataset.adEdit));
+        if (!ad) return;
+        advertisementEditingId = ad.id;
+        document.getElementById("adminAdTitle").value = ad.title || "";
+        document.getElementById("adminAdImageUrl").value = ad.image_url || "";
+        document.getElementById("adminAdClickUrl").value = ad.click_url || "";
+        document.getElementById("adminAdDescription").value = ad.description || "";
+        document.getElementById("adminAdAddress").value = ad.address || "";
+        document.getElementById("adminAdPhone").value = ad.phone || "";
+        document.getElementById("adminAdCtaText").value = ad.cta_text || "Visit Website";
+        document.getElementById("adminAdPlacement").value = ad.placement || "all";
+        document.getElementById("adminAdScope").value = ad.target_scope || "canada";
+        document.getElementById("adminAdCities").value = (ad.target_cities || []).join(", ");
+        document.getElementById("adminAdRegions").value = (ad.target_regions || []).join(", ");
+        document.getElementById("adminAdCountries").value = (ad.target_countries || []).join(", ");
+        document.getElementById("adminAdDuration").value = ad.duration_type || "monthly";
+        document.getElementById("adminAdStartsAt").value = String(ad.starts_at || "").slice(0, 16).replace("Z", "");
+        document.getElementById("adminAdExpiresAt").value = String(ad.expires_at || "").slice(0, 16).replace("Z", "");
+        document.getElementById("adminAdCharge").value = Number(ad.charge_cad || 0);
+        document.getElementById("adminAdSave").textContent = "Update advertisement";
+        document.getElementById("adminAdCancelEdit").hidden = false;
+        document.getElementById("adminAdvertisementForm").scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (toggle) {
         await postJson(`/api/admin/advertisements/${encodeURIComponent(toggle.dataset.adToggle)}/toggle`, {}, true);
         adListStatus("Advertisement status updated.", "success");
       } else if (remove) {

@@ -2012,6 +2012,19 @@
 }
 
 @media (max-width: 640px) {
+  .pm-app .pm-innhead {
+    gap: 5px;
+    padding: 9px 8px !important;
+  }
+  .pm-app .pm-innhead span {
+    font-size: 12px;
+  }
+  .pm-app .pm-innhead b,
+  .pm-app .pm-innhead small {
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .pm-app .pm-table td.pm-how,
   .pm-app .pm-table th.pm-how {
     display: none;

@@ -26,6 +26,31 @@
       .club-form-loss { color: #697586; background: #e9edf2; }
       .rank-sparkline { display: inline-block; width: 52px; height: 20px; margin-left: 6px; vertical-align: middle; overflow: visible; }
       .rank-sparkline polyline { fill: none; stroke: #d62839; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .rank-player { max-width: 100%; }
+      .rank-player-link { min-width: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      @media (max-width: 600px) {
+        .public-rankings-page .rankings-table-wrap { overflow-x: hidden; }
+        .public-rankings-page .custom-table { width: 100%; table-layout: fixed; }
+        .public-rankings-page .custom-table th,
+        .public-rankings-page .custom-table td { padding-left: 3px !important; padding-right: 3px !important; font-size: 0.72rem; }
+        .public-rankings-page .custom-table th:first-child,
+        .public-rankings-page .custom-table td:first-child { width: 38px; }
+        .public-rankings-page .custom-table th:nth-child(2),
+        .public-rankings-page .custom-table td:nth-child(2) { width: 112px; }
+        .public-rankings-page .rank-player { gap: 5px; }
+        .public-rankings-page .rank-avatar,
+        .public-rankings-page .rank-trophy { flex-basis: 28px; width: 28px; height: 28px; }
+        .public-rankings-page .rank-player-link { max-width: 68px; }
+        .public-rankings-page .rank-sparkline { width: 34px; height: 18px; margin-left: 2px; }
+        .public-rankings-page #rankingsClubs table th:nth-child(5),
+        .public-rankings-page #rankingsClubs table td:nth-child(5),
+        .public-rankings-page #rankingsClubs table th:nth-child(8),
+        .public-rankings-page #rankingsClubs table td:nth-child(8) { display: none; }
+        .public-rankings-page #rankingsClubs table th:nth-child(2),
+        .public-rankings-page #rankingsClubs table td:nth-child(2) { width: 118px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .public-rankings-page #rankingsClubs table th:nth-child(n+3),
+        .public-rankings-page #rankingsClubs table td:nth-child(n+3) { text-align: center; }
+      }
     </style>
     <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
@@ -103,6 +128,6 @@
     </main>
     <script src="/assets/public_header.js?v=20261127a"></script>
     <script src="/assets/share.js?v=20261129a"></script>
-    <script src="/assets/rankings.js?v=20261203performanceicons"></script>
+    <script src="/assets/rankings.js?v=20261204scorecardclubcodes"></script>
   </body>
 </html>

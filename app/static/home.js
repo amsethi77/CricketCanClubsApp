@@ -183,8 +183,8 @@
       kind,
       date: f.date,
       teams: [
-        { name: f.club_name || "Club", score: score(f.heartlake_score) },
-        { name: f.opponent || "Opponent", score: score(f.opponent_score) },
+        { name: f.club_short_name || f.club_name || "Club", score: score(f.heartlake_score) },
+        { name: f.opponent_short_name || f.opponent || "Opponent", score: score(f.opponent_score) },
       ],
       note:
         kind === "upcoming"

@@ -746,8 +746,36 @@ html body.home-v2 .home-join h2 {
   }
 
   .home-hero {
+    min-width: 0;
+    max-width: 100%;
+    grid-template-columns: minmax(0, 1fr);
     padding: 22px 18px;
     border-radius: 22px;
+    overflow: hidden;
+  }
+
+  .home-feature,
+  .home-feature-teams,
+  .home-feature-team,
+  .home-feature-top {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .home-feature {
+    width: 100%;
+    padding: 16px;
+  }
+
+  .home-feature-top {
+    align-items: flex-start;
+  }
+
+  .home-strip-meta {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .home-stats {

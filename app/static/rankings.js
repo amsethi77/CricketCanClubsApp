@@ -28,6 +28,22 @@
     return String(value || "Player").trim().split(/\s+/).slice(0, 2).map((part) => part.slice(0, 1).toUpperCase()).join("") || "P";
   }
 
+  function clubCode(value) {
+    const words = String(value || "").replace(/[^A-Za-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+    if (!words.length) return "Club";
+    const xi = words.length > 1 && /^(xi|11)$/i.test(words[words.length - 1]);
+    if (xi) {
+      const base = words.slice(0, -1);
+      if (base.length === 1) return base[0].slice(0, 3).toUpperCase();
+      return `${base.slice(0, 2).map((word) => word[0]).join("").toUpperCase()}XI`;
+    }
+    if (words.length === 1) {
+      const word = words[0];
+      return word.length <= 4 && word === word.toUpperCase() ? word : word.slice(0, 3).toUpperCase();
+    }
+    return words.slice(0, 3).map((word) => word[0]).join("").toUpperCase();
+  }
+
   function sparkline(values, label) {
     const points = (Array.isArray(values) ? values : []).map((value) => Number(value || 0)).filter(Number.isFinite);
     if (!points.length) return "";
@@ -112,9 +128,10 @@
       if (seasonEl) seasonEl.textContent = season;
       const lede = document.getElementById("rankingsLede");
       if (lede) {
+        const scopedClubCode = data.club?.name ? clubCode(data.club.name) : "";
         lede.textContent = data.linked_player
-          ? `${data.club?.name ? `${data.club.name} top` : "Top"} 10 batters, bowlers and fielders in the ${season} season; players need ${minimumMatches} matches to qualify. Your row appears below if you are not yet qualified.`
-          : `${data.club?.name ? `${data.club.name} top` : "Top"} 10 batters, bowlers and fielders in the ${season} season; players need ${minimumMatches} matches to qualify.`;
+          ? `${scopedClubCode ? `${scopedClubCode} top` : "Top"} 10 batters, bowlers and fielders in the ${season} season; players need ${minimumMatches} matches to qualify. Your row appears below if you are not yet qualified.`
+          : `${scopedClubCode ? `${scopedClubCode} top` : "Top"} 10 batters, bowlers and fielders in the ${season} season; players need ${minimumMatches} matches to qualify.`;
       }
       if (battingCountEl) battingCountEl.textContent = `${batting.length + (data.batting?.me ? 1 : 0)} shown`;
       if (bowlingCountEl) bowlingCountEl.textContent = `${bowling.length + (data.bowling?.me ? 1 : 0)} shown`;
@@ -138,7 +155,7 @@
         { label: "Matches", short: "Mat", value: (row) => formatNumber(row.matches), numeric: true },
       ], data.fielding?.me || null, "Fielder", captainMemberIds);
       renderTable(clubsEl, "Club standings", clubs, [
-        { label: "Club", value: (row) => row.club_name || "Club" },
+        { label: "Club", value: (row) => row.short_name || clubCode(row.club_name) || "Club" },
         { label: "Won", short: "W", value: (row) => formatNumber(row.matches_won), numeric: true },
         { label: "Lost", short: "L", value: (row) => formatNumber(row.matches_lost || 0), numeric: true },
         { label: "No result", short: "NR", value: (row) => formatNumber(row.matches_nr || 0), numeric: true },

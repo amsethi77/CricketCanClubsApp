@@ -2113,6 +2113,10 @@ class AdvertisementUpsertRequest(BaseModel):
     title: str = ""
     image_url: str = ""
     click_url: str = ""
+    description: str = ""
+    address: str = ""
+    phone: str = ""
+    cta_text: str = ""
     placement: str = "live"
     target_scope: str = "canada"
     target_cities: list[str] = Field(default_factory=list)
@@ -2293,6 +2297,10 @@ def ensure_auth_schema() -> None:
               title TEXT NOT NULL DEFAULT '',
               image_url TEXT NOT NULL DEFAULT '',
               click_url TEXT NOT NULL DEFAULT '',
+              description TEXT NOT NULL DEFAULT '',
+              address TEXT NOT NULL DEFAULT '',
+              phone TEXT NOT NULL DEFAULT '',
+              cta_text TEXT NOT NULL DEFAULT 'Visit Website',
               placement TEXT NOT NULL DEFAULT 'live',
               target_scope TEXT NOT NULL DEFAULT 'canada',
               target_cities TEXT NOT NULL DEFAULT '[]',
@@ -2381,6 +2389,15 @@ def ensure_auth_schema() -> None:
                 live_viewer_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(app_live_match_viewers)").fetchall()}
                 if "hit_count" not in live_viewer_columns:
                     connection.execute("ALTER TABLE app_live_match_viewers ADD COLUMN hit_count INTEGER NOT NULL DEFAULT 1")
+                advertisement_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(app_advertisements)").fetchall()}
+                for column_name, column_sql in (
+                    ("description", "TEXT NOT NULL DEFAULT ''"),
+                    ("address", "TEXT NOT NULL DEFAULT ''"),
+                    ("phone", "TEXT NOT NULL DEFAULT ''"),
+                    ("cta_text", "TEXT NOT NULL DEFAULT 'Visit Website'"),
+                ):
+                    if column_name not in advertisement_columns:
+                        connection.execute(f"ALTER TABLE app_advertisements ADD COLUMN {column_name} {column_sql}")
 
                 connection.execute("CREATE INDEX IF NOT EXISTS idx_app_users_player_id ON app_users(player_id)")
                 _seed_role_catalog(connection)
@@ -4721,7 +4738,7 @@ def signin_page() -> HTMLResponse:
               <div class="signin-club-head">
                 <span class="signin-rank">{index}</span>
                 <div class="signin-leader-copy">
-                  <strong>{html.escape(str(row.get('club_name') or 'Club'))}</strong>
+                  <strong>{html.escape(str(row.get('short_name') or row.get('club_name') or 'Club'))}</strong>
                   <small>{int(row.get('matches_won') or 0)} won · {int(row.get('matches_played') or 0)} played</small>
                 </div>
               </div>
@@ -5405,6 +5422,22 @@ def public_signin_stats() -> dict[str, Any]:
     return stats
 
 
+def _scorecard_club_code(club_name: str) -> str:
+    words = [word for word in re.findall(r"[A-Za-z0-9]+", str(club_name or "")) if word]
+    if not words:
+        return "?"
+    xi = len(words) > 1 and words[-1].lower() in {"xi", "11"}
+    if xi:
+        words = words[:-1]
+        if len(words) == 1:
+            return words[0][:3].upper()
+        return "".join(word[0] for word in words[:2]).upper() + "XI"
+    if len(words) == 1:
+        word = words[0]
+        return word if len(word) <= 4 and word == word.upper() else word[:3].upper()
+    return "".join(word[0] for word in words[:3]).upper()
+
+
 def _build_public_signin_stats(store: dict[str, Any]) -> dict[str, Any]:
     logger.debug("Public signin stats requested.")
     members = list(store.get("members", []))
@@ -5444,6 +5477,7 @@ def _build_public_signin_stats(store: dict[str, Any]) -> dict[str, Any]:
             {
                 "club_id": club.get("id", ""),
                 "club_name": club.get("name", ""),
+                "short_name": _scorecard_club_code(str(club.get("name") or "")),
                 "matches_played": matches_played,
                 "matches_won": matches_won,
                 "matches_lost": int(summary.get("matches_lost") or 0),
@@ -5596,11 +5630,17 @@ def _public_live_matches(store: dict[str, Any]) -> list[dict[str, Any]]:
                     ],
                 }
             )
+        club = _club_by_identifier(store.get("clubs", []) or [], str(fixture.get("club_name") or fixture.get("club_id") or "")) or {}
+        opponent = _club_by_identifier(store.get("clubs", []) or [], str(fixture.get("opponent") or "")) or {}
+        club_short_name = str(fixture.get("club_short_name") or club.get("short_name") or club.get("name") or fixture.get("club_name") or "").strip()
+        opponent_short_name = str(fixture.get("opponent_short_name") or opponent.get("short_name") or opponent.get("name") or fixture.get("opponent") or "").strip()
         matches.append(
             {
                 "id": str(fixture.get("id") or ""),
                 "club_id": str(fixture.get("club_id") or ""),
                 "club_name": str(fixture.get("club_name") or ""),
+                "club_short_name": club_short_name,
+                "opponent_short_name": opponent_short_name,
                 "date": fixture_date,
                 "date_label": str(fixture.get("date_label") or fixture_date),
                 "opponent": str(fixture.get("opponent") or "Opponent"),
@@ -5918,6 +5958,10 @@ def _public_fixtures_page_payload(store: dict[str, Any]) -> dict[str, Any]:
     scorecard_urls = _past_fixture_scorecard_urls(store, fixtures)
     for fixture in fixtures:
         fixture["scorecard_url"] = scorecard_urls.get(str(fixture.get("id") or ""), "")
+        club = _club_by_identifier(store.get("clubs", []) or [], str(fixture.get("club_name") or "")) or {}
+        opponent = _club_by_identifier(store.get("clubs", []) or [], str(fixture.get("opponent") or "")) or {}
+        fixture["club_short_name"] = str(club.get("short_name") or club.get("name") or fixture.get("club_name") or "").strip()
+        fixture["opponent_short_name"] = str(opponent.get("short_name") or opponent.get("name") or fixture.get("opponent") or "").strip()
         fixture["is_past"] = _fixture_is_past(fixture)
     _fill_results_from_uploaded_scorecards(store, fixtures)
     # Past games that were never played or scored are not "upcoming": hide them. Played games stay as results.
@@ -8992,11 +9036,15 @@ def _admin_center_html(request: Request) -> HTMLResponse:
                       <h2>Advertisements</h2>
                     </div>
                   </div>
-                  <p class="lede">Advertisements rotate every 3 minutes on the selected public or signed-in page. Configure location, duration and CAD charges here.</p>
+                  <p class="lede">Advertisements rotate every 30 seconds on the selected public or signed-in page. A single ad stays displayed until expiry. Configure location, duration and CAD charges here.</p>
                   <form id="adminAdvertisementForm" class="form-grid">
                     <label class="profile-field"><span>Title</span><input id="adminAdTitle" type="text" maxlength="120" required /></label>
                     <label class="profile-field"><span>Image URL</span><input id="adminAdImageUrl" type="url" placeholder="https://..." /></label>
                     <label class="profile-field"><span>Click-through URL</span><input id="adminAdClickUrl" type="url" placeholder="https://..." /></label>
+                    <label class="profile-field profile-field-wide"><span>Description</span><input id="adminAdDescription" type="text" maxlength="240" placeholder="Pizza, shawarma and more" /></label>
+                    <label class="profile-field"><span>Business address</span><input id="adminAdAddress" type="text" maxlength="240" placeholder="2892 Lakeshore Blvd W, Etobicoke" /></label>
+                    <label class="profile-field"><span>Phone number</span><input id="adminAdPhone" type="tel" maxlength="40" placeholder="647 368 6970" /></label>
+                    <label class="profile-field"><span>Call-to-action text</span><input id="adminAdCtaText" type="text" maxlength="40" value="Visit Website" /></label>
                     <label class="profile-field"><span>Placement</span><select id="adminAdPlacement"><option value="all">All 3 placements</option><option value="live">Main live scoring</option><option value="dashboard">Signed-in dashboard</option><option value="player_profile">Public player profile</option></select></label>
                     <label class="profile-field"><span>Targeting scope</span><select id="adminAdScope"><option value="canada">Canada</option><option value="all">Everywhere</option><option value="single_city">Single city</option><option value="multi_city">Multiple cities</option><option value="region">Region / province</option></select></label>
                     <label class="profile-field"><span>City names (comma separated)</span><input id="adminAdCities" type="text" placeholder="Brampton, Mississauga" /></label>
@@ -9006,7 +9054,10 @@ def _admin_center_html(request: Request) -> HTMLResponse:
                     <label class="profile-field"><span>Start date / time</span><input id="adminAdStartsAt" type="datetime-local" /></label>
                     <label class="profile-field"><span>Custom expiry date / time</span><input id="adminAdExpiresAt" type="datetime-local" /></label>
                     <label class="profile-field"><span>Charge (CAD)</span><input id="adminAdCharge" type="number" min="0" step="0.01" value="0" /></label>
-                    <button id="adminAdSave" class="primary-button wide" type="submit">Save advertisement</button>
+                    <div class="inline-actions profile-field-wide">
+                      <button id="adminAdSave" class="primary-button" type="submit">Save advertisement</button>
+                      <button id="adminAdCancelEdit" class="secondary-button" type="button" hidden>Cancel edit</button>
+                    </div>
                   </form>
                   <div id="adminAdvertisementStatus" class="status-banner" hidden></div>
                   <div id="adminAdvertisementList" class="detail-stack"><p class="empty-state">Loading advertisements...</p></div>
@@ -9026,7 +9077,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <script src="/assets/multipage.js?v=20261201tableguard"></script>
         <script src="/assets/scorecard_view.js?v=20261120a"></script>
         <script src="/assets/scorecard.js?v=20261123a"></script>
-        <script src="/assets/admin_center.js?v=20261203clubscope"></script>
+        <script src="/assets/admin_center.js?v=20261204adeditcancel"></script>
         <script src="/assets/admin_whatsapp.js?v=20261117b"></script>
         <script src="/assets/admin_reread.js?v=20261024a"></script>
         <script src="/assets/admin_clubs.js?v=20261203clubscope"></script>
@@ -10134,6 +10185,10 @@ def _ad_row_view(row: sqlite3.Row) -> dict[str, Any]:
         "title": row["title"],
         "image_url": row["image_url"],
         "click_url": row["click_url"],
+        "description": row["description"] if "description" in row.keys() else "",
+        "address": row["address"] if "address" in row.keys() else "",
+        "phone": row["phone"] if "phone" in row.keys() else "",
+        "cta_text": row["cta_text"] if "cta_text" in row.keys() else "Visit Website",
         "placement": row["placement"],
         "target_scope": row["target_scope"],
         "target_cities": json_list(row["target_cities"]),
@@ -10177,7 +10232,7 @@ def admin_advertisements(x_auth_token: str | None = Header(default=None)) -> dic
     ensure_auth_schema()
     with _auth_connection() as connection:
         rows = connection.execute("SELECT * FROM app_advertisements ORDER BY active DESC, starts_at DESC, id DESC").fetchall()
-    return {"advertisements": [_ad_row_view(row) for row in rows], "rotation_seconds": 180}
+    return {"advertisements": [_ad_row_view(row) for row in rows], "rotation_seconds": 30}
 
 
 @app.post("/api/admin/advertisements")
@@ -10188,6 +10243,10 @@ def create_advertisement(request: AdvertisementUpsertRequest, x_auth_token: str 
     title = " ".join(str(request.title or "").split())[:120]
     image_url = str(request.image_url or "").strip()[:500]
     click_url = str(request.click_url or "").strip()[:500]
+    description = " ".join(str(request.description or "").split())[:240]
+    address = " ".join(str(request.address or "").split())[:240]
+    phone = " ".join(str(request.phone or "").split())[:40]
+    cta_text = " ".join(str(request.cta_text or "").split())[:40] or "Visit Website"
     if not title:
         raise HTTPException(status_code=400, detail="Enter an advertisement title.")
     placement = str(request.placement or "live").strip().lower()
@@ -10214,12 +10273,12 @@ def create_advertisement(request: AdvertisementUpsertRequest, x_auth_token: str 
         cursor = connection.execute(
             """
             INSERT INTO app_advertisements
-              (title, image_url, click_url, placement, target_scope, target_cities, target_regions,
+              (title, image_url, click_url, description, address, phone, cta_text, placement, target_scope, target_cities, target_regions,
                target_countries, duration_type, charge_cad, starts_at, expires_at, active, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                title, image_url, click_url, placement, scope,
+                title, image_url, click_url, description, address, phone, cta_text, placement, scope,
                 json.dumps([str(v).strip() for v in request.target_cities if str(v).strip()], ensure_ascii=False),
                 json.dumps([str(v).strip() for v in request.target_regions if str(v).strip()], ensure_ascii=False),
                 json.dumps([str(v).strip() for v in request.target_countries if str(v).strip()], ensure_ascii=False),
@@ -10229,6 +10288,72 @@ def create_advertisement(request: AdvertisementUpsertRequest, x_auth_token: str 
         row = connection.execute("SELECT * FROM app_advertisements WHERE id = ?", (cursor.lastrowid,)).fetchone()
     _audit_event("advertisement.create", "advertisement", str(cursor.lastrowid), actor=user_row, source="api")
     return {"message": "Advertisement created.", "advertisement": _ad_row_view(row)}
+
+
+@app.put("/api/admin/advertisements/{ad_id}")
+def update_advertisement(ad_id: int, request: AdvertisementUpsertRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row, current_club_id = _auth_user_from_token(x_auth_token)
+    if _effective_role_name(user_row, current_club_id) != "superadmin":
+        raise HTTPException(status_code=403, detail="Only the superadmin can manage advertisements.")
+    title = " ".join(str(request.title or "").split())[:120]
+    if not title:
+        raise HTTPException(status_code=400, detail="Enter an advertisement title.")
+    placement = str(request.placement or "live").strip().lower()
+    if placement not in {"all", "live", "dashboard", "player_profile"}:
+        raise HTTPException(status_code=400, detail="Choose All 3 placements, live, dashboard or player_profile.")
+    scope = str(request.target_scope or "canada").strip().lower()
+    if scope not in {"all", "canada", "single_city", "multi_city", "region"}:
+        raise HTTPException(status_code=400, detail="Choose a valid targeting scope.")
+    duration = str(request.duration_type or "weekly").strip().lower()
+    if duration not in {"daily", "weekly", "monthly", "annually"}:
+        raise HTTPException(status_code=400, detail="Choose daily, weekly, monthly or annually.")
+    starts_at = str(request.starts_at or "").strip() or now_iso()
+    try:
+        parsed_start = datetime.fromisoformat(starts_at.replace("Z", "+00:00"))
+        if parsed_start.tzinfo is None:
+            parsed_start = parsed_start.replace(tzinfo=timezone.utc)
+        starts_at = parsed_start.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    except ValueError:
+        starts_at = now_iso()
+    expires_at = _ad_expiry(request)
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        existing = connection.execute("SELECT id FROM app_advertisements WHERE id = ?", (ad_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Advertisement not found.")
+        connection.execute(
+            """
+            UPDATE app_advertisements
+            SET title=?, image_url=?, click_url=?, description=?, address=?, phone=?, cta_text=?,
+                placement=?, target_scope=?, target_cities=?, target_regions=?, target_countries=?,
+                duration_type=?, charge_cad=?, starts_at=?, expires_at=?, active=?, updated_at=?
+            WHERE id=?
+            """,
+            (
+                title,
+                str(request.image_url or "").strip()[:500],
+                str(request.click_url or "").strip()[:500],
+                " ".join(str(request.description or "").split())[:240],
+                " ".join(str(request.address or "").split())[:240],
+                " ".join(str(request.phone or "").split())[:40],
+                " ".join(str(request.cta_text or "").split())[:40] or "Visit Website",
+                placement,
+                scope,
+                json.dumps([str(v).strip() for v in request.target_cities if str(v).strip()], ensure_ascii=False),
+                json.dumps([str(v).strip() for v in request.target_regions if str(v).strip()], ensure_ascii=False),
+                json.dumps([str(v).strip() for v in request.target_countries if str(v).strip()], ensure_ascii=False),
+                duration,
+                max(float(request.charge_cad or 0), 0),
+                starts_at,
+                expires_at,
+                1 if request.active else 0,
+                now_iso(),
+                ad_id,
+            ),
+        )
+        row = connection.execute("SELECT * FROM app_advertisements WHERE id = ?", (ad_id,)).fetchone()
+    _audit_event("advertisement.update", "advertisement", str(ad_id), actor=user_row, source="api")
+    return {"message": "Advertisement updated.", "advertisement": _ad_row_view(row)}
 
 
 @app.post("/api/admin/advertisements/{ad_id}/toggle")
@@ -10298,8 +10423,14 @@ def public_advertisements(
         else:
             match = False
         if match:
-            visible.append({key: ad[key] for key in ("id", "title", "image_url", "click_url", "placement", "target_scope")})
-    return {"advertisements": visible, "rotation_seconds": 180}
+            visible.append({
+                key: ad[key]
+                for key in (
+                    "id", "title", "image_url", "click_url", "description",
+                    "address", "phone", "cta_text", "placement", "target_scope",
+                )
+            })
+    return {"advertisements": visible, "rotation_seconds": 30}
 
 
 @app.get("/api/auth/roles")

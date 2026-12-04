@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [int]$Port = 8090,
-    [int]$StartupTimeoutSeconds = 30
+    [int]$StartupTimeoutSeconds = 90
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,6 +47,7 @@ if (-not (Test-Path -LiteralPath $pythonPath)) {
 
 $stdoutLog = Join-Path $env:TEMP 'CricketCanClubsApp-local.out.log'
 $stderrLog = Join-Path $env:TEMP 'CricketCanClubsApp-local.err.log'
+Remove-Item -LiteralPath $stdoutLog, $stderrLog -Force -ErrorAction SilentlyContinue
 $oldPort = $env:PORT
 try {
     $env:PORT = [string]$Port
@@ -62,7 +63,7 @@ try {
     else { $env:PORT = $oldPort }
 }
 
-$deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
+$deadline = (Get-Date).AddSeconds([Math]::Max($StartupTimeoutSeconds, 90))
 $healthy = $false
 do {
     if ($appProcess.HasExited) { break }
