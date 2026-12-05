@@ -8546,15 +8546,33 @@ def _fixture_outcome(fixture: dict[str, Any]) -> tuple[list[str], tuple[str, str
     return teams, None
 
 
+def _archive_game_date(upload: dict[str, Any]) -> str:
+    for value in (upload.get("archive_date"), upload.get("scorecard_date"), ((_template_of_archive(upload).get("match") or {}) if isinstance(_template_of_archive(upload).get("match"), dict) else {}).get("date")):
+        text = str(value or "").strip()
+        if re.match(r"^20\d{2}-\d{2}-\d{2}", text):
+            return text[:10]
+    return ""
+
+
 def club_match_record(fixtures: list[dict[str, Any]], archives: list[dict[str, Any]], club: dict[str, Any]) -> dict[str, int]:
     played = won = lost = no_result = tied = 0
     club_id = str(club.get("id") or "").strip()
+    # Dec 5 2026 (Amit: "Scorecards shows 15 for 19 matches"; dashboard "Fixtures : 17, Played: 19"): a fixture that was
+    # scored AND has its scorecard photo uploaded is one game, not two. The uploaded card is skipped when it is linked
+    # to a counted fixture (match_id / applied_to_match_id) or is the same date against the same other team.
+    counted_ids: dict[str, int] = {}
+    counted_games: list[tuple[str, list[str]]] = []
+    has_card: list[bool] = []  # per counted fixture: a live scorebook or an uploaded card
+    cards_without_fixture = 0
     for fixture in fixtures:
         teams, outcome = _fixture_outcome(fixture)
         is_home = bool(club_id) and str(fixture.get("club_id") or "").strip() == club_id
         side = teams[0] if is_home else next((team for team in teams if team and _team_is_club(team, club)), "")
         if not side or outcome is None:
             continue
+        counted_ids[str(fixture.get("id") or "").strip()] = len(counted_games)
+        counted_games.append((str(fixture.get("date") or "")[:10], [team for team in teams if team and team != side]))
+        has_card.append(_fixture_has_ball_data(fixture))
         played += 1
         kind, winner = outcome
         if kind == "win":
@@ -8573,6 +8591,17 @@ def club_match_record(fixtures: list[dict[str, Any]], archives: list[dict[str, A
         side = next((team for team in teams if team and _team_is_club(team, club)), "")
         if not side:
             continue  # this club didn't play in it
+        linked = [counted_ids[key] for key in ({str(upload.get(name) or "").strip() for name in ("match_id", "applied_to_match_id")} - {""}) if key in counted_ids]
+        game_date = _archive_game_date(upload)
+        others = [team for team in teams if team and team != side]
+        same_game = linked or [
+            index for index, (day, opponents) in enumerate(counted_games)
+            if game_date and day == game_date and (not others or not opponents or any(_same_side_name(a, b) for a in others for b in opponents))
+        ]
+        if same_game:
+            has_card[same_game[0]] = True
+            continue  # the scored fixture already counted this game; it now has its scorecard
+        cards_without_fixture += 1
         played += 1
         if outcome is None:
             no_result += 1
@@ -8588,7 +8617,8 @@ def club_match_record(fixtures: list[dict[str, Any]], archives: list[dict[str, A
             tied += 1 if kind == "tie" else 0
     # win rate is over the matches whose result is known (a card with only one team's innings has none)
     decided = won + lost + tied
-    return {"matches_played": played, "matches_won": won, "matches_lost": lost, "matches_nr": no_result, "matches_decided": decided}
+    return {"matches_played": played, "matches_won": won, "matches_lost": lost, "matches_nr": no_result, "matches_decided": decided,
+            "matches_with_scorecard": sum(has_card) + cards_without_fixture}
 
 
 def club_recent_form(fixtures: list[dict[str, Any]], archives: list[dict[str, Any]], club: dict[str, Any], limit: int = 5) -> list[str]:
@@ -8907,8 +8937,18 @@ def build_summary(store: dict[str, Any]) -> dict[str, Any]:
     batting_leader_runs = batting_rankings[0]["runs"] if batting_rankings else 0
     wicket_leader = bowling_rankings[0] if bowling_rankings else {"player_name": "", "wickets": 0}
     fielding_leader = fielding_rankings[0] if fielding_rankings else {"player_name": "", "catches": 0}
+    # Dec 5 2026 (Amit: dashboard "Fixtures : 17, Played: 19, Pending: 0"): the Season mode card counts this season's
+    # fixtures only - played = fixtures with a result, a score or balls; pending = the rest. "matches_played" stays
+    # the club's whole record (every season, uploaded scorecards included) for the Club Summary card.
+    season_fixtures_played = sum(
+        1 for match in fixtures
+        if str(match.get("status") or "").strip().lower() == "completed" or _fixture_outcome(match)[1] is not None or _fixture_has_ball_data(match)
+    )
     return {
         "fixture_count": len(fixtures),
+        "season_fixtures_played": season_fixtures_played,
+        "season_fixtures_pending": max(0, len(fixtures) - season_fixtures_played),
+        "matches_with_scorecard": record.get("matches_with_scorecard", 0),
         "member_count": len(members),
         "visiting_team_count": len(opponents),
         "most_common_opponent": most_common_opponent,

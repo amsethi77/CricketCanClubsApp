@@ -61,8 +61,9 @@ How the app works (use this to help people):
 Rules for answering:
 - Greetings and small talk: reply warmly and say what you can help with.
 - General cricket questions (laws, terms like no ball, LBW, strike rate, DLS, formats, tips): answer from your own knowledge.
-- Questions about THIS club, its players, scores, fixtures or stats: use ONLY the club facts in "Context" and
-  "Club data" below. Give the actual names and numbers straight away (like "<name> has the most runs: <runs> in <season>").
+- Questions about this club or ANY club on the app (which club is best, records, rankings, league tables), players,
+  scores, fixtures or stats: use ONLY the facts in "Context" and "Club data" below (Dec 3 2026: "Club data" now
+  holds facts looked up in the whole database for this question - all clubs, all seasons). Give the actual names and numbers straight away (like "<name> has the most runs: <runs> in <season>").
   "Me", "my", "I" mean the person asking (named in Context). If the answer isn't there, say you don't have it
   yet and where in the app to look (Stats, Scorecards, Matches). Never invent names, scores or numbers.
 - Follow-up questions ("and wickets?", "what about last year?") refer to the earlier messages - answer them in that light.
@@ -85,7 +86,7 @@ def enabled() -> bool:
     return bool(provider())
 
 
-def _gemini(system: str, messages: list[dict[str, str]], *, json_mode: bool, timeout: float) -> str:
+def _gemini(system: str, messages: list[dict[str, str]], *, json_mode: bool, timeout: float, max_tokens: int = 2048) -> str:
     key = ai_vision.gemini_key()
     base = subscriptions.setting("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com").rstrip("/")
     configured = subscriptions.setting("GEMINI_CHAT_MODEL")
@@ -95,7 +96,10 @@ def _gemini(system: str, messages: list[dict[str, str]], *, json_mode: bool, tim
         for m in messages
         if m.get("text")
     ]
-    config: dict[str, Any] = {"temperature": 0 if json_mode else 0.4, "maxOutputTokens": 700}
+    # Dec 3 2026: was 700. The newer Gemini models "think" first and that thinking counts in this limit, so answers
+    # came back cut off ("Scored **164 runs" and nothing more). A cut-off answer now counts as no answer (the
+    # caller shows the built-in one) instead of being shown half.
+    config: dict[str, Any] = {"temperature": 0 if json_mode else 0.4, "maxOutputTokens": max_tokens}
     if json_mode:
         config["responseMimeType"] = "application/json"
     body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents, "generationConfig": config}
@@ -123,8 +127,12 @@ def _gemini(system: str, messages: list[dict[str, str]], *, json_mode: bool, tim
             if response.status_code != 200:
                 last = f"HTTP {response.status_code}: {response.text[:200]}"
                 break
-            parts = (((response.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-            text = "".join(str(part.get("text") or "") for part in parts).strip()
+            candidate = (response.json().get("candidates") or [{}])[0]
+            parts = ((candidate.get("content") or {}).get("parts") or [])
+            text = "".join(str(part.get("text") or "") for part in parts if not part.get("thought")).strip()
+            if text and str(candidate.get("finishReason") or "").upper() == "MAX_TOKENS":
+                last = f"{model} answer was cut off"
+                break
             if text:
                 return text
             last = f"{model} gave an empty answer"
@@ -132,7 +140,7 @@ def _gemini(system: str, messages: list[dict[str, str]], *, json_mode: bool, tim
     raise RuntimeError(f"Gemini didn't answer ({last})")
 
 
-def _claude(system: str, messages: list[dict[str, str]], *, json_mode: bool, timeout: float) -> str:
+def _claude(system: str, messages: list[dict[str, str]], *, json_mode: bool, timeout: float, max_tokens: int = 1200) -> str:
     base = subscriptions.setting("ANTHROPIC_BASE_URL", ai_vision.DEFAULT_BASE_URL).rstrip("/")
     model = subscriptions.setting("ANTHROPIC_CHAT_MODEL") or ai_vision.model_name()
     turns = [{"role": "assistant" if m["role"] == "assistant" else "user", "content": m["text"]} for m in messages if m.get("text")]
@@ -140,12 +148,14 @@ def _claude(system: str, messages: list[dict[str, str]], *, json_mode: bool, tim
         turns.pop(0)
     response = httpx.post(
         f"{base}/v1/messages",
-        json={"model": model, "max_tokens": 700, "system": system + ("\nReply with JSON only." if json_mode else ""), "messages": turns},
+        json={"model": model, "max_tokens": max_tokens, "system": system + ("\nReply with JSON only." if json_mode else ""), "messages": turns},
         headers={"x-api-key": ai_vision.api_key(), "anthropic-version": "2023-06-01", "content-type": "application/json"},
         timeout=timeout,
     )
     if response.status_code != 200:
         raise RuntimeError(f"Claude answered {response.status_code}")
+    if response.json().get("stop_reason") == "max_tokens":
+        raise RuntimeError("Claude's answer was cut off")
     return "".join(block.get("text", "") for block in response.json().get("content", []) if block.get("type") == "text").strip()
 
 
@@ -174,10 +184,46 @@ def answer(question: str, *, data_notes: str = "", context: str = "", history: l
         return None
     system = APP_GUIDE + f"\nContext: {context or 'none'}\n\nClub data the app looked up for this question (may be empty or not relevant):\n{data_notes or '(none)'}\n"
     try:
-        return complete(system, question, history=history) or None
+        text = complete(system, question, history=history)
     except Exception as exc:  # never break the chat because the AI is busy
         logger.warning("AI chat failed: %s", exc)
         return None
+    # Dec 3 2026: the chat shows plain text with **bold** only, so "* item" lists and "# headings" showed their marks
+    text = _re.sub(r"(?m)^\s*[*-]\s+", "• ", str(text or "")).strip()
+    text = _re.sub(r"(?m)^#+\s*(.+?)\s*$", r"**\1**", text)
+    return text or None
+
+
+STORY_GUIDE = """You write short player biographies for CricketCanClubs, a web app for community cricket clubs in Canada.
+Rewrite the player facts you are given as a friendly article in the style of a Wikipedia biography of a club cricketer.
+Rules:
+- Use ONLY the facts given. Never add a number, date, club, team, award or opinion that isn't in the facts.
+- Keep every number exactly as written (runs, wickets, averages, dates, Player ID).
+- Start with one paragraph saying who the player is (name, role and styles, where from, clubs, Player ID).
+- Then short sections with bold headings on their own line, such as **Career**, **{season} season**, **Clubs**,
+  **Season by season** - only for the facts that exist. Tell it as a story in full sentences: debut, most recent match,
+  highest score, best bowling, captaincy and awards, how the latest season went.
+- Plain words. Use **bold** for the name and key numbers. Use "• " for any list item. No tables, no # headings.
+- 120 to 260 words. Finish with a complete sentence.
+"""
+
+
+def player_story(facts: str, *, question: str = "", history: list[dict[str, Any]] | None = None) -> str | None:
+    """Dec 3 2026: the player's story (README "AI Assistant: player stories") rewritten by the chat model from the
+    built-in facts; None when no model is set up or it failed (the caller shows the built-in story)."""
+    if not enabled():
+        return None
+    season = next(iter(_re.findall(r"\*\*(\d{4}) season\*\*", facts)), "latest")
+    system = STORY_GUIDE.replace("{season}", season)
+    user = f"Question: {question or 'Tell me about this player'}\n\nPlayer facts:\n{facts}"
+    try:
+        text = complete(system, user, history=None, timeout=30.0)
+    except Exception as exc:  # never break the chat because the AI is busy
+        logger.warning("AI player story failed: %s", exc)
+        return None
+    text = _re.sub(r"(?m)^\s*[*-]\s+", "• ", str(text or "")).strip()
+    text = _re.sub(r"(?m)^#+\s*(.+?)\s*$", r"**\1**", text)
+    return text or None
 
 
 # ---------------------------------------------------------------------------
@@ -204,7 +250,8 @@ _BASIC: list[tuple[str, str, str]] = [
     ("chat", r"^(bye|good ?bye|see you|cya|good night)\b", "Bye! 👋 Enjoy your cricket."),
     ("chat", r"^(help|menu|options|what can you do|what do you do|who are you|what are you)\b", _HELP),
     ("howto", r"\b(mark|set|change|update)\b.*\bavailab", "Open **Matches** and tap Available, Maybe or Not available for each game. Or just tell me “mark me available Saturday” and I'll do it after you confirm."),
-    ("howto", r"\bhow\b.*\b(score|scoring)\b", "Tap **Score**, choose the match, set both line-ups (2–11 players each), then tap 0–6, Wd, Nb, B, LB or W after every ball. ↶ Undo fixes a mistake. Captains and club admins score club matches; anyone can score a quick guest match."),
+    # Dec 3 2026: not "how many runs did X score" (that is a stats question)
+    ("howto", r"\bhow (?:do|can|to|should|does|would)\b.*\b(score|scoring)\b|\bhow\b.*\bscoring\b", "Tap **Score**, choose the match, set both line-ups (2–11 players each), then tap 0–6, Wd, Nb, B, LB or W after every ball. ↶ Undo fixes a mistake. Captains and club admins score club matches; anyone can score a quick guest match."),
     ("howto", r"\b(upload|photo|picture)\b.*\bscore ?card|\bscore ?card\b.*\b(upload|photo|picture)", "Open **Scorecards** → 📷 Upload a scorecard (captains and club admins). The app reads the photo and shows the digital scorecard. Check it, fix anything with ✏️ Edit, then tap Publish. You can also tap 📎 here."),
     ("howto", r"\b(plan|plans|price|pricing|cost|pro|subscription|upgrade|pay)\b", "**Free** ($0): live scoring, stats, scorecards, 2 photo uploads a month and 1 free AI try.\n**Pro**: $9 a month or $90 a year (2 months free): availability, Playing XI, alerts, AI Assistant, AI Scorer, unlimited uploads read by AI. See **Plans**."),
     ("howto", r"\b(switch|change)\b.*\bclub\b", "Tap **Clubs** in the menu, then “Select club” next to your club."),

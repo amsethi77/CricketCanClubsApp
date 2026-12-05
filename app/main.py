@@ -155,6 +155,7 @@ try:
     import scorecard_checks as scorecard_checks
     import ai_vision as ai_vision
     import ai_chat as ai_chat
+    import assistant_rag as assistant_rag
     import usage_meter as usage_meter
     import ai_accuracy as ai_accuracy
     from llm_service import clear_query_cache, infer as llm_infer, list_llm_documents, list_prompt_manifest, reindex_llm_corpus
@@ -235,6 +236,7 @@ except ModuleNotFoundError:
     from app import usage_meter  # Nov 20 2026: was missing here - Azure starts the app as app.main and it crashed
     from app import ai_accuracy
     from app import ai_chat
+    from app import assistant_rag
     from app.llm_service import clear_query_cache, infer as llm_infer, list_llm_documents, list_prompt_manifest, reindex_llm_corpus
     from app.player_merge import MergeError, choose_survivor, merge_members_in_store
     from app.ai_duplicate_engine import AIDuplicateEngine, identity_names
@@ -16394,6 +16396,15 @@ def muse_chat(request: MuseRequest, x_auth_token: str | None = Header(default=No
         text = basic[1].replace("Hi! 👋", f"Hi {first}! 👋", 1) if first else basic[1]
         return {"reply": text, "intent": "chat", "source_label": "AI Assistant"}
 
+    # Dec 3 2026: "Tell me about <player>" -> his story, like Wikipedia (README "AI Assistant: player stories")
+    try:
+        story = _player_story_reply(message, store, club, history=request.history)
+    except Exception:  # never break the chat because of the story
+        logger.exception("player story failed")
+        story = None
+    if story:
+        return story
+
     plan = muse_agent.parse_command(message, _current_local_date(), muse.looks_like_score_message)
     if not plan and muse_agent.looks_like_command(message):
         plan = muse_agent.llm_plan(message, _muse_llm_context(ctx), _muse_llm_call)
@@ -16415,11 +16426,24 @@ def muse_chat(request: MuseRequest, x_auth_token: str | None = Header(default=No
     chat_store = _chat_store_for(store, str(club.get("id") or ""))
     answer = answer_question(message, chat_store, history=request.history, session_id=request.session_id)
     data_answer = str(answer.get("answer") or "")
+    # Dec 3 2026: facts retrieved from all clubs' data (RAG, README "AI Assistant uses the club data (RAG)")
+    rag_facts, rag_docs = _assistant_rag_context(store, message, str(club.get("name") or ""))
+    direct = _assistant_rag_direct_answer(store, message, rag_docs) if rag_docs else ""
     if str(answer.get("source_provider") or "") != "ollama" and ai_chat.enabled():
         snapshot = _assistant_club_snapshot(store, club, user_row)
-        smart = ai_chat.answer(message, data_notes=data_answer, context=_muse_llm_context(ctx) + ("\n" + snapshot if snapshot else ""), history=request.history)
+        notes = data_answer
+        if rag_facts:
+            notes = (
+                "FACTS FROM THE CRICKETCANCLUBS DATABASE (current, all clubs; answer from these, quote their numbers, "
+                "and don't say you lack the data when the answer is here):\n" + rag_facts
+                + (f"\n\nBuilt-in answer for this question: {direct}" if direct else "")
+                + (f"\n\nBuilt-in data assistant said: {data_answer}" if data_answer else "")
+            )
+        smart = ai_chat.answer(message, data_notes=notes, context=_muse_llm_context(ctx) + ("\n" + snapshot if snapshot else ""), history=request.history)
         if smart:
             return {"reply": smart, "intent": "chat", "source_label": "AI Assistant", "llm": ai_chat.provider()}
+    if direct:
+        return {"reply": direct, "intent": "chat", "source_label": "AI Assistant", "links": [{"label": "See rankings", "href": "/rankings"}]}
     # No AI answer (busy / not set up): app how-tos and cricket terms still get a proper built-in answer.
     if basic:
         return {"reply": basic[1], "intent": "chat", "source_label": "AI Assistant"}
@@ -16429,6 +16453,750 @@ def muse_chat(request: MuseRequest, x_auth_token: str | None = Header(default=No
         "source_label": "AI Assistant",
         "llm": (answer.get("llm") or {}).get("model") or "",
     }
+
+
+# ---------------------------------------------------------------------------
+# Dec 3 2026 (Dhruvika: "We should improve the AI assistant ... It should provide the details like when was his first
+# game played, last game and about his recent season. It should be like Wikipedia telling about the player, his stats,
+# clubs associated, captain, highest score or wickets etc... like a story about him"). "Tell me about <player>",
+# "who is <player>", "<player>'s career / profile / story" -> a Wikipedia-style story built from the same data as his
+# public player page (README "AI Assistant: player stories"). Only public player-page facts are used (no phone, email,
+# age or date of birth). Gemini, when set up, only rewrites these facts; if its text adds a number that isn't in the
+# facts, or looks cut off, the built-in story is shown instead.
+# ---------------------------------------------------------------------------
+_STORY_PREFIX = re.compile(
+    r"^(?:(?:hi|hey|hello)[,!]?\s+)?(?:(?:can|could|would) you\s+|please\s+)*"
+    r"(?:tell me (?:more |something |a bit |a little )?about|tell (?:the |his |her )?story of|who\s+is|who's|whos|what about|"
+    r"give me (?:the |a )?(?:story|profile|bio(?:graphy)?|career(?: summary)?|summary) (?:of|for|about)|"
+    r"(?:show|describe|introduce)(?: me)?|(?:story|profile|bio(?:graphy)?|career(?: summary)?|summary|wiki(?:pedia)?) (?:of|for|about)|about)\s+"
+    r"(?P<name>.+?)\s*(?:please)?[\s?.!]*$",
+    re.IGNORECASE,
+)
+_STORY_SUFFIX = re.compile(
+    r"^(?P<name>.+?)(?:'s|’s|s')?\s+(?:career(?: summary| story)?|profile|story|bio(?:graphy)?|wiki(?:pedia)?|life story|player story)\s*(?:please)?[\s?.!]*$",
+    re.IGNORECASE,
+)
+_STORY_SKIP = re.compile(r"^(?:the|our|my|your|this|that|next|last|today|tomorrow|available|availability|it|him|her|me|us|you)\b", re.IGNORECASE)
+
+
+def _story_norm(text: Any) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", str(text or "").lower()).split())
+
+
+def _story_names(member: dict[str, Any]) -> set[str]:
+    names = {_story_norm(member.get("name")), _story_norm(member.get("full_name"))}
+    names |= {_story_norm(alias) for alias in member.get("aliases") or []}
+    names |= {_story_norm(name) for name in _former_names(member)}
+    return {name for name in names if name}
+
+
+def _story_member_clubs(store: dict[str, Any], member: dict[str, Any]) -> list[tuple[str, str]]:
+    """[(club_id, club_name)] the player belongs to, primary club first."""
+    names = {str(club.get("id") or ""): str(club.get("name") or "") for club in store.get("clubs", []) or [] if isinstance(club, dict)}
+    found: list[tuple[str, str]] = []
+    for link in member.get("club_memberships") or []:
+        if isinstance(link, dict):
+            club_id = str(link.get("club_id") or "")
+            name = str(link.get("club_name") or names.get(club_id) or "").strip()
+            if name and all(name != existing for _, existing in found):
+                found.append((club_id, name))
+    club_id = str(member.get("club_id") or member.get("primary_club_id") or "")
+    if club_id and names.get(club_id) and all(club_id != existing for existing, _ in found):
+        found.insert(0, (club_id, names[club_id]))
+    return found
+
+
+def _story_find_members(store: dict[str, Any], wanted: str, club_id: str) -> list[dict[str, Any]]:
+    """Players whose name, full name, alias, former name or Player ID is what was asked. Exact names first; then
+    every word asked starting a word of the name ("Steve W" -> "Steve Williams"). Players of the club in focus win."""
+    query = _story_norm(wanted)
+    if not query or _STORY_SKIP.match(query):
+        return []
+    query = re.sub(r"^(?:player|player id|id)\s+", "", query)
+    members = [member for member in store.get("members", []) or [] if isinstance(member, dict) and str(member.get("name") or "").strip()]
+    exact = [member for member in members if query in _story_names(member) or query == _story_norm(member.get("player_id"))]
+    found = exact
+    if not found:
+        words = query.split()
+        found = [
+            member for member in members
+            if any(
+                len(words) <= len(name.split()) and all(any(part.startswith(word) for part in name.split()) for word in words)
+                for name in _story_names(member)
+            )
+            and len(query) >= 3
+        ]
+    unique: dict[str, dict[str, Any]] = {}
+    for member in found:
+        unique.setdefault(_member_public_key(member) or str(id(member)), member)
+    found = list(unique.values())
+    if len(found) > 1 and club_id:
+        mine = [member for member in found if any(cid == club_id for cid, _ in _story_member_clubs(store, member))]
+        if len(mine) == 1:
+            return mine
+    return found
+
+
+def _story_short_date(value: Any) -> str:
+    try:
+        day = datetime.strptime(str(value or "")[:10], "%Y-%m-%d")
+        return f"{day.day} {day:%b %Y}"
+    except ValueError:
+        return str(value or "")
+
+
+def _player_story_facts(store: dict[str, Any], member: dict[str, Any]) -> dict[str, Any]:
+    """Dec 5 2026 (Amit: "I built this already so yours should be on top of it not replacing it"): the story is
+    built on the public player page's data - `public_player_profile` (Player Information, Career Milestones debut /
+    last match, summary, seasons, clubs, bowling, fielding, achievements) - and only ADDS what that page doesn't
+    work out: the match of his highest score and best bowling, captaincy, man of the match."""
+    key = _member_public_key(member)
+    profile = public_player_profile(key)  # the player page's own data, unchanged
+    player = profile.get("player") or {}
+    # on top: highest score / best bowling with their match, captain / vice-captain / keeper, man of the match
+    matches: list[dict[str, Any]] = []
+    captain = vice = keeper = mom = 0
+    for card in _public_scorecards(store):
+        _link_card_players(store, card)
+        teams = [str(team) for team in card.get("teams") or [] if team]
+        batting = bowling = None
+        side = ""
+        for innings in card.get("innings") or []:
+            for row in innings.get("batting") or []:
+                if row.get("player_key") == key and batting is None:
+                    batting = {"runs": row.get("runs"), "balls": row.get("balls"), "not_out": bool(row.get("not_out"))}
+                    side = str(innings.get("team") or "")
+            for row in innings.get("bowling") or []:
+                if row.get("player_key") == key and bowling is None:
+                    bowling = {"overs": row.get("overs"), "runs": int(row.get("runs") or 0), "wickets": int(row.get("wickets") or 0)}
+                    side = side or str(innings.get("bowling_team") or "")
+        roles: list[str] = []
+        # only captains someone picked (on the card or in the live line-up), not the app's "usual captain" guess
+        picked = [cap for cap in card.get("captains") or [] if isinstance(cap, dict)]
+        picked += [{"team": item.get("team"), "name": (item.get("roles") or {}).get("captain"), "vice_captain": (item.get("roles") or {}).get("vice_captain"), "keeper": (item.get("roles") or {}).get("keeper")}
+                   for item in card.get("lineup_roles") or [] if isinstance(item, dict) and isinstance(item.get("roles"), dict)]
+        for cap in picked:
+            for field, label in (("name", "captain"), ("vice_captain", "vice-captain"), ("keeper", "wicket keeper")):
+                if label in roles or not cap.get(field) or cap.get(f"{'captain' if field == 'name' else field}_auto"):
+                    continue
+                person = _member_for_card_name(store, cap.get(field), cap.get("team"))
+                if person and _member_public_key(person) == key:
+                    roles.append(label)
+                    side = side or str(cap.get("team") or "")
+        man_of_match = _member_for_card_name(store, card.get("man_of_match"), None) if card.get("man_of_match") else None
+        is_mom = bool(man_of_match and _member_public_key(man_of_match) == key)
+        if not (batting or bowling or roles or is_mom):
+            continue
+        captain += "captain" in roles
+        vice += "vice-captain" in roles
+        keeper += "wicket keeper" in roles
+        mom += is_mom
+        opponent = next((team for team in teams if side and not _same_team_name(team, side)), "")
+        matches.append({"id": card.get("id"), "date": str(card.get("date") or ""), "title": str(card.get("title") or " vs ".join(teams)),
+                        "opponent": opponent, "batting": batting, "bowling": bowling})
+    matches.sort(key=lambda item: (item["date"], str(item["id"] or "")))
+    batted = [item for item in matches if item["batting"] and item["batting"].get("runs") not in (None, "")]
+    best_bat = max(batted, key=lambda item: (int(item["batting"]["runs"] or 0), item["batting"]["not_out"]), default=None)
+    bowled = [item for item in matches if item["bowling"] and (item["bowling"]["wickets"] or item["bowling"]["runs"])]
+    best_bowl = max(bowled, key=lambda item: (item["bowling"]["wickets"], -item["bowling"]["runs"]), default=None)
+    playing_role, _ = _playing_role_of(store, member)
+    bowling = profile.get("bowling") or {}
+    return {
+        "key": key,
+        "name": str(player.get("name") or member.get("name") or "").strip(),
+        "full_name": str(player.get("full_name") or "").strip(),
+        "role": playing_role or str(player.get("role") or ""),
+        "batting_style": str(player.get("batting_style") or "").strip(),
+        "bowling_style": str(player.get("bowling_style") or "").strip(),
+        "city": str(player.get("city") or "").strip(),
+        "country": str(player.get("country") or "").strip(),
+        "clubs": [club for club in player.get("clubs") or [] if club] or [name for _, name in _story_member_clubs(store, member)],
+        "summary": profile.get("summary") or {},
+        "years": sorted(profile.get("years") or [], key=lambda row: str(row.get("season_year") or "")),
+        "club_rows": profile.get("clubs") or [],
+        "debut": profile.get("debut"),
+        "last_match": profile.get("last_match"),
+        "matches": matches,
+        "bowling": bowling.get("summary") or {},
+        "bowling_years": {str(row.get("season_year") or ""): row for row in bowling.get("years") or []},
+        "run_outs": int(((profile.get("fielding") or {}).get("summary") or {}).get("run_outs") or 0),
+        "achievements": list(profile.get("achievements") or []),
+        "best_bat": best_bat,
+        "best_bowl": best_bowl,
+        "captain": captain, "vice_captain": vice, "keeper": keeper, "man_of_match": mom,
+    }
+
+
+def _story_num(value: Any) -> str:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value or "")
+    return str(int(number)) if number == int(number) else f"{number:.2f}".rstrip("0").rstrip(".")
+
+
+def _story_score(batting: dict[str, Any] | None) -> str:
+    if not batting or batting.get("runs") in (None, ""):
+        return ""
+    return f"{_story_num(batting['runs'])}{'*' if batting.get('not_out') else ''}"
+
+
+def _story_match(item: dict[str, Any] | None) -> str:
+    if not item:
+        return ""
+    against = f"against {item['opponent']}" if item.get("opponent") else item.get("title") or ""
+    return f"{against}, {_story_short_date(item['date'])}".strip(", ")
+
+
+def _story_plural(count: Any, word: str) -> str:
+    number = int(float(count or 0))
+    if number == 1 or word.endswith("s"):
+        return f"{number} {word}"
+    plural = {"match": "matches", "catch": "catches", "six": "sixes", "fifty": "fifties"}.get(word, word + "s")
+    return f"{number} {plural}"
+
+
+def _story_milestone(match: dict[str, Any] | None) -> str:
+    """Same as the player page's Career Milestones: "Sun 09 Jul 2017 · Forest CC vs Heartlake CC" (+ his score)."""
+    if not match:
+        return ""
+    text = " · ".join(part for part in (str(match.get("date_label") or match.get("date") or ""), str(match.get("title") or "")) if part)
+    score = _story_score(match.get("batting"))
+    return text + (f" (scored {score})" if score else "")
+
+
+_STORY_ACHIEVEMENTS = {"batter": "Top Batter", "bowler": "Top Bowler", "fielder": "Top Fielder", "captain": "Captain"}
+
+
+def _player_story_text(facts: dict[str, Any]) -> str:
+    """The built-in Wikipedia-style story (always available, also when Gemini is off or busy). It starts like the
+    player page's Player Information and Career Milestones, then adds the career, the latest season and the clubs."""
+    name = facts["name"]
+    full = facts["full_name"] if facts["full_name"] and _story_norm(facts["full_name"]) != _story_norm(name) else ""
+    s = facts["summary"] or {}
+    matches_played = max(int(s.get("matches") or 0), len(facts["matches"]))
+    # 1. Player Information (the player page's words)
+    location = ", ".join(part for part in (facts["city"], facts["country"]) if part)
+    styles = " | ".join(part for part in (facts["batting_style"], facts["bowling_style"]) if part)
+    intro = f"**{full or name}** is {'an experienced' if matches_played >= 25 else 'a'} cricketer" + (f" based in {location}" if location else "") + "."
+    if full:
+        intro += f" On scorecards he is “{name}”."
+    if facts["role"] and facts["role"].lower() != "player":
+        intro += f" Primary role: {facts['role']}" + (f" ({styles})." if styles else ".")
+    elif styles:
+        intro += f" {styles}."
+    clubs = facts["clubs"]
+    if clubs:
+        intro += " Across his club career, he has represented " + ", ".join(f"**{club}**" for club in clubs) + "."
+    if facts["key"]:
+        intro += f" Player ID {facts['key']}."
+    lines = [intro]
+    honours = [_STORY_ACHIEVEMENTS[kind] for kind in facts.get("achievements") or [] if kind in _STORY_ACHIEVEMENTS]
+    if honours:
+        lines.append("🏆 " + ", ".join(honours) + ".")
+    if not matches_played and not facts.get("debut"):
+        lines.append("\nNo matches are recorded for him yet. His story starts with his first scorecard.")
+        return "\n".join(lines)
+    # 2. Career Milestones (the player page's debut / last match) and the career on top
+    lines.append("\n**Career**")
+    if facts.get("debut"):
+        lines.append(f"• Cricket debut: {_story_milestone(facts['debut'])}.")
+    if facts.get("last_match") and facts["last_match"] is not facts.get("debut") and (facts["last_match"].get("id") != (facts.get("debut") or {}).get("id")):
+        lines.append(f"• Last match played: {_story_milestone(facts['last_match'])}.")
+    seasons = len(facts["years"]) or len({item["date"][:4] for item in facts["matches"] if item["date"]})
+    lines.append(f"• Played {_story_plural(matches_played, 'match')}" + (f" over {seasons} seasons" if seasons > 1 else "") + ".")
+    if s.get("runs") is not None and (int(s.get("batting_innings") or 0) or int(s.get("runs") or 0)):
+        bat = f"• Batting: **{_story_num(s.get('runs'))} runs** in {_story_plural(s.get('batting_innings'), 'innings')}"
+        if s.get("batting_average") not in (None, ""):
+            bat += f", average {_story_num(s.get('batting_average'))}"
+        if s.get("strike_rate") not in (None, "", 0):
+            bat += f", strike rate {_story_num(s.get('strike_rate'))}"
+        lines.append(bat + ".")
+        hs = facts["best_bat"]
+        stored_best = int(float(s.get("highest_score") or 0)) if str(s.get("highest_score") or "").replace(".", "", 1).isdigit() else 0
+        # the season tables also count matches that have no published scorecard: name the match only when it is one
+        if hs and int(float(hs["batting"].get("runs") or 0)) >= stored_best:
+            lines.append(f"• Highest score: **{_story_score(hs['batting'])}** {_story_match(hs)}.")
+        elif stored_best:
+            lines.append(f"• Highest score: **{stored_best}**.")
+        tons = [_story_plural(s.get("scores_100_plus"), "hundred") if int(s.get("scores_100_plus") or 0) else "",
+                _story_plural(s.get("scores_50_plus"), "fifty") if int(s.get("scores_50_plus") or 0) else "",
+                _story_plural(s.get("sixes"), "six") if int(s.get("sixes") or 0) else "",
+                _story_plural(s.get("fours"), "four") if int(s.get("fours") or 0) else ""]
+        if any(tons):
+            joined = ", ".join(t for t in tons if t)
+            lines.append("• " + joined[:1].upper() + joined[1:] + ".")
+    bowling = facts["bowling"] or {}
+    wickets = int(s.get("wickets") or 0) or int(bowling.get("wickets") or 0)
+    if wickets or bowling.get("innings"):
+        bowl = f"• Bowling: **{_story_plural(wickets, 'wicket')}**"
+        if bowling.get("overs"):
+            bowl += f" in {bowling['overs']} overs"
+        if bowling.get("economy") is not None:
+            bowl += f", economy {_story_num(bowling['economy'])}"
+        lines.append(bowl + ".")
+        bb = facts["best_bowl"]
+        if bb and bb["bowling"]["wickets"]:
+            lines.append(f"• Best bowling: **{bb['bowling']['wickets']}/{bb['bowling']['runs']}** {_story_match(bb)}.")
+    fielding = []
+    if int(s.get("catches") or 0):
+        fielding.append(_story_plural(s.get("catches"), "catch"))
+    if facts.get("run_outs"):
+        fielding.append(_story_plural(facts["run_outs"], "run out"))
+    if fielding:
+        lines.append("• Fielding: " + ", ".join(fielding) + ".")
+    roles = []
+    if facts["captain"]:
+        roles.append(f"captain in {_story_plural(facts['captain'], 'match')}")
+    if facts["vice_captain"]:
+        roles.append(f"vice-captain in {_story_plural(facts['vice_captain'], 'match')}")
+    if facts["keeper"]:
+        roles.append(f"wicket keeper in {_story_plural(facts['keeper'], 'match')}")
+    if facts["man_of_match"]:
+        roles.append(f"man of the match {facts['man_of_match']} time{'s' if facts['man_of_match'] != 1 else ''}")
+    if roles:
+        lines.append("• Leadership and awards: " + ", ".join(roles) + ".")
+    # 3. Latest season
+    if facts["years"]:
+        latest = facts["years"][-1]
+        year = str(latest.get("season_year") or "")
+        lines.append(f"\n**{year} season**")
+        on_cards = sum(1 for item in facts["matches"] if item["date"][:4] == year)
+        season = f"• {_story_plural(max(int(latest.get('matches') or 0), on_cards), 'match')}"
+        if int(latest.get("batting_innings") or 0) or int(latest.get("runs") or 0):
+            season += f", **{_story_num(latest.get('runs'))} runs**"
+            if latest.get("batting_average") not in (None, ""):
+                season += f" at an average of {_story_num(latest.get('batting_average'))}"
+            if latest.get("highest_score") not in (None, ""):
+                season += f" (best {_story_num(latest.get('highest_score'))})"
+        season_bowling = facts["bowling_years"].get(year) or {}
+        season_wickets = int(latest.get("wickets") or 0) or int(season_bowling.get("wickets") or 0)
+        if season_wickets:
+            season += f", {_story_plural(season_wickets, 'wicket')}"
+            if season_bowling.get("best"):
+                season += f" (best {season_bowling['best']})"
+        lines.append(season + ".")
+        if len(facts["years"]) > 1:
+            before = facts["years"][-2]
+            then, now = int(before.get("runs") or 0), int(latest.get("runs") or 0)
+            if then or now:
+                trend = "more" if now > then else "fewer" if now < then else "the same number of"
+                lines.append(f"• That is {trend} runs than in {before.get('season_year')} ({then}).")
+        recent = [item for item in facts["matches"] if item["batting"] and item["batting"].get("runs") not in (None, "")][-5:]
+        if len(recent) >= 2:
+            lines.append("• Last " + str(len(recent)) + " innings: " + ", ".join(_story_score(item["batting"]) for item in reversed(recent)) + " (latest first).")
+    # 4. Clubs
+    if len(facts["club_rows"]) > 1:
+        lines.append("\n**Clubs**")
+        for row in facts["club_rows"][:5]:
+            part = f"• {row.get('club_name')}: {_story_plural(row.get('matches'), 'match')}, {_story_num(row.get('runs') or 0)} runs"
+            if int(row.get("wickets") or 0):
+                part += f", {_story_plural(row.get('wickets'), 'wicket')}"
+            lines.append(part + ".")
+    # 5. Season by season
+    if len(facts["years"]) > 1:
+        lines.append("\n**Season by season**")
+        for row in reversed(facts["years"][-6:]):
+            part = f"• {row.get('season_year')}: {_story_plural(row.get('matches'), 'match')}, {_story_num(row.get('runs') or 0)} runs"
+            if int(row.get("wickets") or 0):
+                part += f", {_story_plural(row.get('wickets'), 'wicket')}"
+            lines.append(part + ".")
+    return "\n".join(lines)
+
+
+def _story_numbers(text: str) -> set[str]:
+    return {number.lstrip("0") or "0" for number in re.findall(r"\d+(?:\.\d+)?", str(text or ""))}
+
+
+def _story_rewrite_is_safe(rewrite: str, facts_text: str) -> bool:
+    """Gemini's story may only use numbers that are in the built-in story, and must not be cut off."""
+    text = str(rewrite or "").strip()
+    if len(text) < 80 or text.count("**") % 2:
+        return False
+    if not re.search(r"[.!)\]*]\s*$", text):
+        return False
+    extra = _story_numbers(text) - _story_numbers(facts_text)
+    return not extra
+
+
+def _player_story_reply(message: str, store: dict[str, Any], club: dict[str, Any], history: list[Any] | None = None) -> dict[str, Any] | None:
+    text = " ".join(str(message or "").split())
+    found = _STORY_PREFIX.match(text) or _STORY_SUFFIX.match(text)
+    if not found:
+        return None
+    wanted = found.group("name").strip(" '\"")
+    members = _story_find_members(store, wanted, str(club.get("id") or ""))
+    if not members:
+        return None
+    if len(members) > 1:
+        options = members[:6]
+        lines = [f"I found {len(members)} players called “{wanted}”. Which one do you mean?"]
+        for member in options:
+            clubs = ", ".join(name for _, name in _story_member_clubs(store, member)) or "no club"
+            lines.append(f"• **{member.get('name')}**" + (f" ({member.get('full_name')})" if member.get("full_name") and _story_norm(member.get("full_name")) != _story_norm(member.get("name")) else "") + f" · {clubs} · Player ID {_member_public_key(member)}")
+        lines.append("Ask again with the full name or the Player ID, e.g. “Tell me about player " + _member_public_key(options[0]) + "”.")
+        return {
+            "reply": "\n".join(lines),
+            "intent": "player_story",
+            "source_label": "AI Assistant",
+            "links": [{"label": f"{member.get('name')} · ID {_member_public_key(member)}", "href": f"/players/{_member_public_key(member)}"} for member in options[:3]],
+        }
+    member = members[0]
+    facts = _player_story_facts(store, member)
+    story = _player_story_text(facts)
+    reply = story
+    used_ai = ""
+    if ai_chat.enabled() and (facts["matches"] or facts.get("debut")):
+        rewrite = ai_chat.player_story(story, question=text, history=history)
+        if rewrite and _story_rewrite_is_safe(rewrite, story):
+            reply = rewrite
+            used_ai = ai_chat.provider()
+        elif rewrite:
+            logger.info("player story: AI rewrite not used (new numbers or cut off) for %s", facts["key"])
+    result = {
+        "reply": reply,
+        "intent": "player_story",
+        "source_label": "AI Assistant",
+        "links": [{"label": f"Open {facts['full_name'] or facts['name']}'s player page", "href": f"/players/{facts['key']}"}] if facts["key"] else [],
+    }
+    if used_ai:
+        result["llm"] = used_ai
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Dec 3 2026 (Dhruvika: "Which club is best performing" was answered "I don't have the full league table right
+# now". "Needs to be trained using our data. RAG should be used here"). The AI Assistant now retrieves facts from the
+# app's own data before it answers (README "AI Assistant uses the club data (RAG)"): the data is turned into short
+# fact documents (this section), the best ones for the question are picked (`assistant_rag.retrieve`) and the chat
+# model answers from them. Only public data: published scorecards and fixtures, league tables, season stats that are
+# on the public player pages - never phone numbers, emails or ages. Rebuilt when the data changes (`_public_memo`).
+# ---------------------------------------------------------------------------
+def _rag_club_of(store: dict[str, Any], team: Any) -> dict[str, Any] | None:
+    name = " ".join(str(team or "").split())
+    if not name:
+        return None
+    return _find_club_by_name(store, name) or _scorecard_team_club(store, name)
+
+
+def _rag_card_games(store: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every published match once (a game uploaded as a photo and also scored live counts once, the fuller card)."""
+    games: dict[tuple[str, frozenset[str]], dict[str, Any]] = {}
+    for card in _public_scorecards(store):
+        teams = [" ".join(str(team or "").split()) for team in (card.get("teams") or [])][:2]
+        if len(teams) != 2 or not all(teams) or not card.get("date"):
+            continue
+        clubs = [_rag_club_of(store, team) for team in teams]
+        sides = []
+        for team in teams:
+            innings = next((item for item in card.get("innings") or [] if isinstance(item, dict) and _same_team_name(item.get("team"), team)), {}) or {}
+            runs = innings.get("runs")
+            sides.append({
+                "runs": runs if isinstance(runs, int) else None,
+                "wickets": innings.get("wickets") if isinstance(innings.get("wickets"), int) else None,
+                "overs": str(innings.get("overs") or ""),
+                "score": str(innings.get("score") or ""),
+            })
+        result = " ".join(str(card.get("result") or "").split())
+        outcome, winner = "", None
+        lowered = result.lower()
+        if "tie" in lowered.split() or "tied" in lowered:
+            outcome = "tie"
+        elif re.search(r"\b(no result|abandoned|washed out|cancelled)\b", lowered):
+            outcome = "no_result"
+        else:
+            found = _SCORECARD_WON_BY.match(result) or re.match(r"^(.+?)\s+won\b", result, re.IGNORECASE)
+            if found:
+                name = found.group(1).strip()
+                initials = lambda text: "".join(word[:1] for word in re.findall(r"[A-Za-z]+", str(text or ""))).lower()
+                for index, team in enumerate(teams):
+                    club = clubs[index]
+                    short = str((club or {}).get("short_name") or "")
+                    if (_same_team_name(name, team) or (club and _rag_club_of(store, name) is club)
+                            or (len(name) >= 2 and name.isupper() and name.lower() in {initials(team), short.lower()})):
+                        winner = index if winner is None else -1
+                if winner is not None and winner >= 0:
+                    outcome = "win"
+                else:
+                    winner = None
+        if not outcome:
+            continue
+        detail = sum(1 for side in sides if side["runs"]) + (1 if card.get("has_details") else 0)
+        key = (str(card["date"]), frozenset(str((club or {}).get("id") or "") or normalize_name(team) for club, team in zip(clubs, teams)))
+        game = {
+            "id": str(card.get("id") or ""), "date": str(card["date"]), "year": str(card["date"])[:4], "teams": teams,
+            "club_ids": [str((club or {}).get("id") or "") for club in clubs], "club_names": [str((club or {}).get("name") or team) for club, team in zip(clubs, teams)],
+            "sides": sides, "result": result, "outcome": outcome, "winner": winner, "overs_limit": card.get("overs_limit"),
+            "venue": str(card.get("venue") or ""), "match_type": str(card.get("match_type") or ""), "detail": detail, "card": card,
+        }
+        kept = games.get(key)
+        if kept is None or detail > kept["detail"]:
+            games[key] = game
+    return sorted(games.values(), key=lambda game: (game["date"], game["id"]))
+
+
+def _rag_new_record(name: str) -> dict[str, Any]:
+    return {"club": name, "played": 0, "won": 0, "lost": 0, "tied": 0, "no_result": 0, "runs_for": 0, "balls_for": 0, "runs_against": 0, "balls_against": 0, "last": []}
+
+
+def _rag_add_game(record: dict[str, Any], game: dict[str, Any], index: int) -> None:
+    record["played"] += 1
+    if game["outcome"] == "win":
+        record["won" if game["winner"] == index else "lost"] += 1
+        record["last"].append("W" if game["winner"] == index else "L")
+    else:
+        record["tied" if game["outcome"] == "tie" else "no_result"] += 1
+        record["last"].append("T" if game["outcome"] == "tie" else "NR")
+    mine, theirs = game["sides"][index], game["sides"][1 - index]
+    limit = _overs_to_balls(game.get("overs_limit")) if game.get("overs_limit") else 0
+    figures = []
+    for side in (mine, theirs):
+        balls = _overs_to_balls(side["overs"])
+        if side["wickets"] == 10 and limit:
+            balls = limit
+        figures.append((side["runs"], balls))
+    if game["outcome"] != "no_result" and all(runs is not None and balls for runs, balls in figures):
+        record["runs_for"] += figures[0][0]
+        record["balls_for"] += figures[0][1]
+        record["runs_against"] += figures[1][0]
+        record["balls_against"] += figures[1][1]
+
+
+def _rag_record_line(record: dict[str, Any]) -> str:
+    decided = record["won"] + record["lost"]
+    win_pct = round(100 * record["won"] / decided) if decided else None
+    nrr = None
+    if record["balls_for"] and record["balls_against"]:
+        nrr = round(record["runs_for"] * 6 / record["balls_for"] - record["runs_against"] * 6 / record["balls_against"], 2)
+    record["win_pct"], record["nrr"] = win_pct, nrr
+    parts = [f"played {record['played']}", f"won {record['won']}", f"lost {record['lost']}"]
+    if record["tied"]:
+        parts.append(f"tied {record['tied']}")
+    if record["no_result"]:
+        parts.append(f"no result {record['no_result']}")
+    if win_pct is not None:
+        parts.append(f"win rate {win_pct}%")
+    if nrr is not None:
+        parts.append(f"net run rate {nrr:+.2f}")
+    if record["last"]:
+        parts.append("last results (oldest to latest) " + " ".join(record["last"][-5:]))
+    return ", ".join(parts)
+
+
+def _rag_member_clubs(store: dict[str, Any]) -> dict[str, list[str]]:
+    names = {str(club.get("id") or ""): str(club.get("name") or "") for club in store.get("clubs", []) or [] if isinstance(club, dict)}
+    out: dict[str, list[str]] = {}
+    for member in store.get("members", []) or []:
+        if not isinstance(member, dict):
+            continue
+        clubs: list[str] = []
+        for link in member.get("club_memberships") or []:
+            if isinstance(link, dict):
+                name = str(link.get("club_name") or names.get(str(link.get("club_id") or "")) or "").strip()
+                if name and name not in clubs:
+                    clubs.append(name)
+        primary = names.get(str(member.get("primary_club_id") or ""))
+        if primary and primary not in clubs:
+            clubs.insert(0, primary)
+        out[str(member.get("id") or "")] = clubs
+    return out
+
+
+def _assistant_rag_corpus(store: dict[str, Any]) -> dict[str, Any]:
+    docs: list[dict[str, Any]] = []
+    games = _rag_card_games(store)
+    years = sorted({game["year"] for game in games} | {str(row.get("season_year") or "") for row in store.get("member_year_stats", []) or [] if row.get("season_year")}, reverse=True)
+    latest = years[0] if years else ""
+    # 1. club records and club rankings, per season and all seasons
+    for year in [*years, "all"]:
+        records: dict[str, dict[str, Any]] = {}
+        for game in games:
+            if year != "all" and game["year"] != year:
+                continue
+            for index, club_id in enumerate(game["club_ids"]):
+                if club_id:
+                    records.setdefault(club_id, _rag_new_record(game["club_names"][index]))
+                    _rag_add_game(records[club_id], game, index)
+        if not records:
+            continue
+        label = f"{year} season" if year != "all" else "all seasons"
+        for club_id, record in records.items():
+            docs.append({"id": f"club:{club_id}:{year}", "kind": "club", "year": year, "entities": [record["club"]], "scoped": True,
+                         "title": f"{record['club']} - results, {label}",
+                         "text": f"{record['club']} ({label}, published matches): {_rag_record_line(record)}."})
+        ranked = sorted(records.values(), key=lambda r: (-(r["win_pct"] if r["win_pct"] is not None else -1), -r["won"], -(r["nrr"] if r["nrr"] is not None else -99), r["club"].casefold()))
+        qualified = [r for r in ranked if r["won"] + r["lost"] >= 2]
+        others = [r for r in ranked if r not in qualified]
+        lines = [f"{position}. {r['club']}: {_rag_record_line(r)}" for position, r in enumerate(qualified, start=1)]
+        if others:
+            lines.append("Fewer than 2 decided matches (not ranked): " + "; ".join(f"{r['club']} ({_rag_record_line(r)})" for r in others))
+        docs.append({"id": f"ranking:{year}", "kind": "ranking", "year": year, "entities": [r["club"] for r in ranked],
+                     "title": f"Club rankings - best performing clubs, {label}",
+                     "text": "Clubs ranked by win rate (then wins, then net run rate), from every published match on CricketCanClubs:\n" + "\n".join(lines)})
+    # 2. league tables
+    try:
+        with _league_db() as connection:
+            leagues = _league_rows(connection)
+        for league in leagues:
+            payload = _league_payload(store, league)
+            for group in payload.get("groups") or []:
+                rows = [f"{position}. {row['club_name']}: played {row['played']}, won {row['won']}, lost {row['lost']}, tied {row['tied']}, no result {row['no_result']}, points {row['points']}" + (f", NRR {row['nrr']:+.3f}" if row.get("nrr") is not None else "")
+                        for position, row in enumerate(group.get("standings") or [], start=1)]
+                if rows:
+                    docs.append({"id": f"league:{league['id']}:{group.get('id')}", "kind": "league", "year": str(payload.get("season") or "")[:4] or "all",
+                                 "entities": [payload.get("name") or "", *[row["club_name"] for row in group.get("standings") or []]],
+                                 "title": f"League table - {payload.get('name')} {payload.get('season') or ''} {group.get('name') or ''}".strip(),
+                                 "text": "Points: win 2, tie or no result 1, loss 0.\n" + "\n".join(rows)})
+    except Exception:
+        logger.exception("assistant RAG: league tables skipped")
+    # 3. top players per season (all clubs and per club), and 4. each player's seasons
+    member_clubs = _rag_member_clubs(store)
+    members = {str(member.get("id") or ""): member for member in store.get("members", []) or [] if isinstance(member, dict)}
+    year_rows: dict[str, list[dict[str, Any]]] = {}
+    for row in store.get("member_year_stats", []) or []:
+        if str(row.get("member_id") or "") in members and (row.get("runs") or row.get("wickets") or row.get("matches")):
+            year_rows.setdefault(str(row.get("season_year") or ""), []).append(row)
+
+    def who(row: dict[str, Any]) -> str:
+        member = members[str(row.get("member_id") or "")]
+        clubs = member_clubs.get(str(member.get("id") or "")) or []
+        return f"{member.get('name')}" + (f" ({', '.join(clubs[:2])})" if clubs else "")
+
+    for year, rows in year_rows.items():
+        if not year:
+            continue
+        bat = sorted((r for r in rows if int(r.get("runs") or 0) > 0), key=lambda r: (-int(r.get("runs") or 0), str(r.get("member_id"))))[:10]
+        bowl = sorted((r for r in rows if int(r.get("wickets") or 0) > 0), key=lambda r: (-int(r.get("wickets") or 0), str(r.get("member_id"))))[:10]
+        catch = sorted((r for r in rows if int(r.get("catches") or 0) > 0), key=lambda r: (-int(r.get("catches") or 0), str(r.get("member_id"))))[:5]
+        text = []
+        if bat:
+            text.append("Most runs: " + "; ".join(f"{who(r)} {r.get('runs')} runs in {r.get('matches')} matches (HS {r.get('highest_score')})" for r in bat))
+        if bowl:
+            text.append("Most wickets: " + "; ".join(f"{who(r)} {r.get('wickets')} wickets in {r.get('matches')} matches" for r in bowl))
+        if catch:
+            text.append("Most catches: " + "; ".join(f"{who(r)} {r.get('catches')}" for r in catch))
+        if text:
+            docs.append({"id": f"leaders:{year}", "kind": "leaders", "year": year, "entities": [],
+                         "title": f"Top run scorers and wicket takers, all clubs, {year} season", "text": "\n".join(text)})
+        by_club: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            for club in member_clubs.get(str(row.get("member_id") or "")) or []:
+                by_club.setdefault(club, []).append(row)
+        for club, club_rows in by_club.items():
+            bat = sorted((r for r in club_rows if int(r.get("runs") or 0) > 0), key=lambda r: -int(r.get("runs") or 0))[:5]
+            bowl = sorted((r for r in club_rows if int(r.get("wickets") or 0) > 0), key=lambda r: -int(r.get("wickets") or 0))[:5]
+            if not bat and not bowl:
+                continue
+            text = []
+            if bat:
+                text.append("Most runs: " + "; ".join(f"{members[str(r.get('member_id'))].get('name')} {r.get('runs')}" for r in bat))
+            if bowl:
+                text.append("Most wickets: " + "; ".join(f"{members[str(r.get('member_id'))].get('name')} {r.get('wickets')}" for r in bowl))
+            docs.append({"id": f"leaders:{club}:{year}", "kind": "leaders", "year": year, "entities": [club], "scoped": True,
+                         "title": f"{club} top players, {year} season", "text": "\n".join(text)})
+    for member_id, member in members.items():
+        rows = sorted((r for r in store.get("member_year_stats", []) or [] if str(r.get("member_id") or "") == member_id and r.get("matches")), key=lambda r: str(r.get("season_year") or ""), reverse=True)
+        if not rows:
+            continue
+        clubs = member_clubs.get(member_id) or []
+        full = str(member.get("full_name") or "").strip()
+        names = [str(member.get("name") or ""), full, *[str(alias) for alias in member.get("aliases") or []]]
+        seasons = "; ".join(
+            f"{r.get('season_year')}: {r.get('matches')} matches, {r.get('runs') or 0} runs (avg {r.get('batting_average') if r.get('batting_average') not in (None, '') else '-'}, HS {r.get('highest_score') if r.get('highest_score') not in (None, '') else '-'}), {r.get('wickets') or 0} wickets, {r.get('catches') or 0} catches"
+            for r in rows[:6])
+        docs.append({"id": f"player:{member_id}", "kind": "player", "year": "all", "entities": [name for name in names if name], "scoped": True,
+                     "title": f"Player {member.get('name')}" + (f" ({full})" if full and full != member.get("name") else ""),
+                     "text": f"{member.get('name')}" + (f" ({full})" if full and full != member.get("name") else "") + f", Player ID {member.get('player_id') or member_id}"
+                             + (f", plays for {', '.join(clubs)}" if clubs else "") + (f", role {member.get('role')}" if member.get("role") and str(member.get("role")).lower() != "player" else "")
+                             + f". Seasons - {seasons}. Full story: ask \"Tell me about {member.get('name')}\"."})
+    # 5. every published match
+    for game in games:
+        card = game["card"]
+        scores = " v ".join(f"{team} {side['score'] or (str(side['runs']) if side['runs'] is not None else '-')}" + (f" ({side['overs']} ov)" if side["overs"] and side["overs"] not in {"0", "0.0"} else "") for team, side in zip(game["teams"], game["sides"]))
+        bats = [row for item in card.get("innings") or [] for row in item.get("batting") or [] if isinstance(row, dict) and isinstance(row.get("runs"), int)]
+        bowls = [row for item in card.get("innings") or [] for row in item.get("bowling") or [] if isinstance(row, dict) and isinstance(row.get("wickets"), int)]
+        top_bat = max(bats, key=lambda row: row["runs"], default=None)
+        top_bowl = max(bowls, key=lambda row: (row["wickets"], -int(row.get("runs") or 0)), default=None)
+        extra = []
+        if top_bat:
+            extra.append(f"top score {top_bat.get('name')} {top_bat['runs']}{'*' if top_bat.get('not_out') else ''}")
+        if top_bowl and top_bowl["wickets"]:
+            extra.append(f"best bowling {top_bowl.get('name')} {top_bowl['wickets']}/{top_bowl.get('runs')}")
+        if card.get("man_of_match"):
+            extra.append(f"man of the match {card.get('man_of_match')}")
+        docs.append({"id": f"match:{game['id']}", "kind": "match", "year": game["year"], "entities": [*game["teams"], *game["club_names"]],
+                     "title": f"Match {game['date']}: {game['teams'][0]} vs {game['teams'][1]}",
+                     "text": f"{game['date']} {game['match_type'] or 'match'}" + (f" at {game['venue']}" if game["venue"] else "") + f": {scores}. Result: {game['result']}." + (f" {'; '.join(extra)}." if extra else "") + f" Scorecard /scorecards/{game['id']}."})
+    # 6. upcoming fixtures
+    today = _current_local_date().isoformat()
+    upcoming = sorted((f for f in store.get("fixtures", []) or [] if isinstance(f, dict) and str(f.get("date") or "") >= today and str(f.get("status") or "").lower() != "completed"), key=lambda f: (str(f.get("date") or ""), str(f.get("time") or "")))
+    by_club_fixtures: dict[str, list[str]] = {}
+    for fixture in upcoming:
+        home = str(fixture.get("club_name") or "").strip()
+        away = str(fixture.get("opponent") or fixture.get("visiting_team") or "").strip()
+        line = f"{fixture.get('date')}{(' ' + str(fixture.get('time'))) if fixture.get('time') else ''}: {home} vs {away}" + (f" at {fixture.get('venue') or fixture.get('ground')}" if fixture.get("venue") or fixture.get("ground") else "")
+        by_club_fixtures.setdefault(home or "Other", []).append(line)
+    for club, lines in by_club_fixtures.items():
+        docs.append({"id": f"fixtures:{club}", "kind": "fixtures", "year": latest, "entities": [club], "scoped": True, "title": f"Upcoming fixtures - {club}", "text": "\n".join(lines[:8])})
+    if not upcoming:
+        docs.append({"id": "fixtures:none", "kind": "fixtures", "year": latest, "entities": [], "title": "Upcoming fixtures", "text": f"No upcoming fixtures are scheduled after {today}."})
+    # 7. what the data covers
+    docs.append({"id": "about", "kind": "about", "year": "all", "entities": [],
+                 "title": "About this data",
+                 "text": f"CricketCanClubs has {len([c for c in store.get('clubs', []) or [] if isinstance(c, dict)])} clubs and {len(games)} published matches with a result"
+                         + (f" ({games[0]['date']} to {games[-1]['date']})" if games else "") + ". Results come from published scorecards and live-scored matches."})
+    for doc in docs:
+        doc.pop("card", None)
+    return {"docs": docs, "latest_year": latest}
+
+
+def _assistant_rag_context(store: dict[str, Any], question: str, focus_club: str = "") -> tuple[str, list[dict[str, Any]]]:
+    """(facts text for the chat model, picked documents) for a question; ("", []) when nothing fits."""
+    try:
+        corpus = _public_memo("assistant-rag-corpus", store, _assistant_rag_corpus)
+    except Exception:
+        logger.exception("assistant RAG corpus failed")
+        return "", []
+    picked = assistant_rag.retrieve(question, corpus["docs"], latest_year=corpus["latest_year"], focus_club=focus_club)
+    return assistant_rag.context_block(picked), picked
+
+
+def _assistant_rag_direct_answer(store: dict[str, Any], question: str, picked: list[dict[str, Any]]) -> str:
+    """Built-in answer (no AI needed) for "which club is best performing" style questions, from the ranking facts."""
+    lowered = str(question or "").lower()
+    if not re.search(r"\b(club|clubs|team|teams)\b", lowered) or not re.search(r"\b(best|top|strongest|leading|performing|rank|ranking|rankings|most wins|winning|successful|standings|table)\b", lowered):
+        return ""
+    numbered = lambda doc: [line for line in str(doc.get("text") or "").splitlines() if re.match(r"^\d+\. ", line)]
+    years = assistant_rag.question_years(question)
+    all_rankings = [doc for doc in picked if doc.get("kind") in {"league", "ranking"}]
+    rankings = [doc for doc in all_rankings if numbered(doc)]
+    if years:
+        rankings = [doc for doc in rankings if str(doc.get("year") or "") == years[0]]
+        if not rankings:
+            # that season no club had 2 decided matches: say so and list what there is
+            thin = next((doc for doc in all_rankings if str(doc.get("year") or "") == years[0]), None)
+            if thin:
+                rest = str(thin.get("text") or "").split("(not ranked):", 1)[-1].strip()
+                return f"In {years[0]} no club played 2 or more matches with a result, so there is no clear best club. Results that season: {rest}."
+            return ""
+    elif re.search(r"\b(overall|all[- ]time|ever|history|all seasons|career)\b", lowered):
+        rankings.sort(key=lambda doc: str(doc.get("year") or "") != "all")
+    else:
+        # the current season first, then all seasons
+        latest = max((str(doc.get("year") or "") for doc in rankings if str(doc.get("year") or "").isdigit()), default="")
+        rankings.sort(key=lambda doc: (doc.get("kind") != "league", str(doc.get("year") or "") != latest, str(doc.get("year") or "") != "all"))
+    ranking = rankings[0] if rankings else None
+    if not ranking:
+        return ""
+    lines = numbered(ranking)
+    best = re.sub(r"^\d+\.\s*", "", lines[0])
+    name, _, detail = best.partition(":")
+    answer = [f"**{name.strip()}** is the best performing club ({ranking.get('title', '').split(', ')[-1] if ranking.get('kind') == 'ranking' else ranking.get('title')}): {detail.strip()}."]
+    if len(lines) > 1:
+        answer.append("\nNext best:")
+        answer += ["• " + re.sub(r"^\d+\.\s*", "", line) for line in lines[1:5]]
+    answer.append("\nRanked by win rate, then wins and net run rate, from all published matches." if ranking.get("kind") == "ranking" else "")
+    return "\n".join(part for part in answer if part).strip()
 
 
 class MuseExecuteRequest(BaseModel):

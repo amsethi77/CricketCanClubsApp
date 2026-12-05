@@ -585,6 +585,7 @@ const elements = {
   availabilityLabel: document.getElementById("availabilityLabel"),
   seasonModeLabel: document.getElementById("seasonModeLabel"),
   scorecardLabel: document.getElementById("scorecardLabel"),
+  scorecardHint: document.getElementById("scorecardHint"),
   viewerPlayerSnapshotLabel: document.getElementById("viewerPlayerSnapshotLabel"),
   viewerPlayerSnapshotTitle: document.getElementById("viewerPlayerSnapshotTitle"),
   viewerPlayerSnapshotDetails: document.getElementById("viewerPlayerSnapshotDetails"),
@@ -4918,8 +4919,10 @@ function renderDashboard(dashboard) {
       {};
     const selectedYear = state.selectedSeasonYear || currentYear;
     const totalFixtures = dashboard.summary?.fixture_count ?? (dashboard.fixtures || []).length;
-    const playedMatches = dashboard.summary?.matches_played ?? 0;
-    const pendingMatches = Math.max(0, totalFixtures - playedMatches);
+    // Dec 5 2026 (Amit: "Fixtures : 17, Played: 19, Pending: 0"): Season mode counts this season's fixtures only;
+    // Played used to add every uploaded scorecard (and a scored match with its uploaded card twice).
+    const playedMatches = dashboard.summary?.season_fixtures_played ?? dashboard.summary?.matches_played ?? 0;
+    const pendingMatches = dashboard.summary?.season_fixtures_pending ?? Math.max(0, totalFixtures - playedMatches);
     const upcomingAvailability = Array.isArray(landingNextMatch.availability) ? landingNextMatch.availability.length : 0;
     const totalPlayers = (dashboard.members || []).length;
     const visibleArchiveUploads = dashboardArchiveUploads(dashboard);
@@ -4956,9 +4959,23 @@ function renderDashboard(dashboard) {
       }
     }
     if (elements.scorecardLabel) {
-      elements.scorecardLabel.textContent = String(
-        dashboard.summary?.archive_file_count ?? dashboard.summary?.archive_count ?? visibleArchiveUploads.length ?? 0
-      );
+      // Dec 5 2026 (Amit: "Scorecards shows 15 for 19 matches"): the matches played that have a scorecard (an
+      // uploaded card or a live-scored scorebook), out of the matches played (a game counted once)
+      const withCard = dashboard.summary?.matches_with_scorecard;
+      const played = Number(dashboard.summary?.matches_played ?? 0);
+      if (withCard !== undefined && withCard !== null) {
+        elements.scorecardLabel.textContent = String(withCard);
+        if (elements.scorecardHint) {
+          const missing = Math.max(0, played - Number(withCard));
+          elements.scorecardHint.textContent = played
+            ? `of ${played} match${played === 1 ? "" : "es"} played${missing ? ` · ${missing} without a scorecard` : ""}`
+            : "";
+        }
+      } else {
+        elements.scorecardLabel.textContent = String(
+          dashboard.summary?.archive_file_count ?? dashboard.summary?.archive_count ?? visibleArchiveUploads.length ?? 0
+        );
+      }
     }
     elements.uploadSeason.value = elements.uploadSeason.value || ARCHIVE_SEASON_LABEL;
     renderViewerProfile(dashboard);
