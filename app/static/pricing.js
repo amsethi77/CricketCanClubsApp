@@ -211,42 +211,14 @@
       </section>`;
   }
 
+  // Dec 5 2026 (Amit: "This should be in the admin center not in the plans page"): Manage plans (counts, give a user a
+  // plan, the users' list) moved to Admin Center -> Plans (admin_plans.js). The site admin sees a link here instead.
   function adminPanel() {
     if (!state.me?.is_site_admin) return "";
-    const admin = state.admin;
-    const counts = admin?.counts || {};
-    const stripe = state.catalog?.stripe_enabled
-      ? `Stripe is on${state.catalog.stripe_test_mode ? " (test mode)" : ""}.`
-      : "Stripe is off. Add STRIPE_SECRET_KEY, STRIPE_PRICE_PRO_MONTHLY, STRIPE_PRICE_PRO_YEARLY and STRIPE_WEBHOOK_SECRET to the .env file (see MD/README.md) and restart the app.";
-    const rows = (admin?.users || [])
-      .map(
-        (u) => `<tr><td>${esc(u.name)}</td><td>${esc(u.role)}</td><td><strong>${esc(u.plan)}</strong></td><td>${esc(u.source)}</td><td>${esc(u.period_end ? fmtDate(u.period_end) : "")}</td><td>${esc(u.uploads_used)}</td></tr>`
-      )
-      .join("");
     return `
       <section class="pr-admin">
         <p class="pr-kicker">Site admin</p>
-        <h2>Manage plans</h2>
-        <p class="pr-muted">${esc(stripe)}</p>
-        <div class="pr-counts">
-          <span>Free <strong>${esc(counts.free ?? "–")}</strong></span>
-          <span>Pro <strong>${esc(counts.pro ?? "–")}</strong></span>
-        </div>
-        <form id="prAdminForm" class="pr-admin-form">
-          <label>User <input name="user" placeholder="Name, mobile, email or id" required autocomplete="off" /></label>
-          <label>Plan
-            <select name="plan"><option value="pro">Pro</option><option value="free">Free</option></select>
-          </label>
-          <label>Days (0 = no end date) <input name="days" type="number" min="0" value="30" /></label>
-          <label>Note <input name="note" placeholder="e.g. paid cash at AGM" autocomplete="off" /></label>
-          <button class="pr-btn primary" type="submit">Save plan</button>
-        </form>
-        <div class="pr-table-wrap">
-          <table class="pr-table pr-users">
-            <thead><tr><th>User</th><th>Role</th><th>Plan</th><th>How</th><th>Until</th><th>Uploads</th></tr></thead>
-            <tbody>${rows || '<tr><td colspan="6">Loading…</td></tr>'}</tbody>
-          </table>
-        </div>
+        <p class="pr-muted">Manage plans (give a user Pro, see everyone's plan) is in <a href="/admin-center#plans"><strong>Admin Center → Plans</strong></a>.</p>
       </section>`;
   }
 
@@ -341,10 +313,6 @@
       }
       if (!state.catalog) state.catalog = await api("GET", "/api/plans");
       render();
-      if (state.me?.is_site_admin) {
-        state.admin = await api("GET", "/api/admin/subscriptions").catch(() => null);
-        render();
-      }
     } catch (e) {
       app.innerHTML = `<div class="pr-banner bad">Plans couldn't be loaded: ${esc(e.message)}</div>`;
     }

@@ -65,6 +65,17 @@
 
   let data = null; // /api/quick-score/{id}
   let busy = false;
+  const held = []; // Dec 6 2026: balls tapped while an undo / fix was saving, added right after it
+
+  function releaseHeld() {
+    const balls = held.splice(0);
+    for (const ball of balls) {
+      if (record(ball) === false) {
+        toast("A held ball couldn't be added - check the batters and bowler, then tap it again.", "error");
+        break;
+      }
+    }
+  }
   let recognition = null;
   let plan = null; // /api/subscription/me -> subscription
   let aiMode = false;
@@ -90,14 +101,24 @@
     }
   }
 
-  async function api(method, url, body) {
-    const response = await fetch(url, {
+  // Dec 6 2026 (Amit: "Start scoring hung 3 times"): a request gets 30 s; then it counts as "no connection" (balls stay
+  // in the queue and are sent again with the same client_id, so a ball that did save isn't added twice)
+  async function api(method, url, body, timeoutMs = 30000) {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let response;
+    try {
+      response = await fetch(url, {
+      signal: controller ? controller.signal : undefined,
       method,
       headers: guest
         ? { "Content-Type": "application/json", Accept: "application/json", "X-Guest-Code": guestCode() }
         : { "Content-Type": "application/json", Accept: "application/json", "X-Auth-Token": token(), "X-Lite-Response": "1" },
       body: body ? JSON.stringify(body) : undefined,
     });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     let payload = null;
     try {
       payload = await response.json();
@@ -422,6 +443,14 @@
       const { striker, nonStriker, bowler } = picked;
       if (!striker || !nonStriker || !bowler) return toast("Tap the two opening batters and the bowler.", "error");
       if (striker === nonStriker) return toast("Striker and non-striker must be different.", "error");
+      // Dec 6 2026 (Amit: "Start scoring hung 3 times"): the button says it's working and can't be tapped twice; a
+      // slow server is waited for (not a frozen screen), a lost connection is said and the tap can be repeated
+      const startButton = event.target.querySelector('button[type="submit"]');
+      if (startButton?.disabled) return;
+      if (startButton) {
+        startButton.disabled = true;
+        startButton.textContent = "Starting…";
+      }
       try {
         await api("POST", URLS.setup(), {
           innings_number: inn.inning_number,
@@ -436,7 +465,11 @@
         saveLocal(inn.inning_number, { striker, nonStriker, bowler, setup: true });
         await load();
       } catch (e) {
-        toast(e.message, "error");
+        toast(e.status ? e.message : "No connection - the innings didn't start. Check the signal and tap Start scoring again.", "error");
+        if (startButton) {
+          startButton.disabled = false;
+          startButton.textContent = "Start scoring";
+        }
       }
     });
   }
@@ -781,13 +814,24 @@
     const clubName = data.club?.name || m.club_name;
     const roster = data.roster || [];
     const saved = data.lineups || {};
-    const chosen = new Set(saved.club || []);
+    // Dec 6 2026 (Dhruvika): no line-up saved yet -> tick the fixture's Playing XI, else the players who said they're
+    // available; nobody answered -> all unticked as before. README "Line-ups ticked from availability".
+    const suggestion = !(saved.club || []).length ? data.lineup_suggestion || {} : {};
+    const oppSuggestion = !(saved.opponent || []).length ? data.opponent_lineup_suggestion || {} : {};
+    const chosen = new Set((saved.club || []).length ? saved.club : suggestion.names || []);
     // Nov 23 2026 (Dhruvika: "Afghan Eagles club exists now so then we should allow to select existing players as well
     // same as heartlake and add new players same how it is today"): when the other team is a club in the app, its
     // players can be ticked too; anyone else is typed below as before. README "Line-ups and guest matches".
     const oppRoster = data.opponent_roster || [];
     const oppIds = data.opponent_roster_player_ids || {};
-    const oppChosen = new Set(saved.opponent || []);
+    const oppChosen = new Set((saved.opponent || []).length ? saved.opponent : oppSuggestion.names || []);
+    const suggestionNote = (s, team) => {
+      if (!(s.names || []).length) return "";
+      const text = s.source === "playing_xi"
+        ? `The Playing XI picked for this match is ticked.`
+        : `${s.names.length} player${s.names.length === 1 ? " who said he's" : "s who said they're"} available ${s.names.length === 1 ? "is" : "are"} ticked${(s.available_count || 0) > s.names.length ? ` (first 11 of ${s.available_count})` : ""}.`;
+      return `<p class="qs-muted qs-suggested">✅ ${esc(text)} Change it if needed.</p>`;
+    };
     const oppRosterKeys = new Set(oppRoster.map((n) => n.toLowerCase()));
     const oppTyped = (saved.opponent || []).filter((n) => !oppRosterKeys.has(String(n).toLowerCase()));
     const clubRosterKeys = new Set(roster.map((n) => n.toLowerCase()));
@@ -800,6 +844,7 @@
         <form id="qsLineups" class="qs-form">
           <fieldset class="qs-lineup">
             <legend>${esc(clubName)} <span class="qs-count" data-count="club">0</span></legend>
+            ${suggestionNote(suggestion)}
             ${
               roster.length
                 ? `<div class="qs-picks">${roster
@@ -813,6 +858,7 @@
           </fieldset>
           <fieldset class="qs-lineup">
             <legend>${esc(m.opponent)} <span class="qs-count" data-count="opp">0</span></legend>
+            ${suggestionNote(oppSuggestion)}
             ${
               oppRoster.length
                 ? `<div class="qs-picks">${oppRoster
@@ -1088,6 +1134,65 @@
   let retryTimer = null;
   let retryDelay = 2000;
   let offline = false;
+  let authProblem = "";
+  // Dec 6 2026: balls the server refused, kept (with the reason) until the scorer retries or removes them
+  const notSavedKey = () => `qsNotSaved:${matchId}`;
+  const notSaved = [];
+
+  function storeNotSaved() {
+    try {
+      if (notSaved.length) localStorage.setItem(notSavedKey(), JSON.stringify(notSaved));
+      else localStorage.removeItem(notSavedKey());
+    } catch (e) {
+      /* storage blocked: kept in memory */
+    }
+    showNotSaved();
+  }
+
+  function showNotSaved() {
+    let el = document.querySelector(".qs-notsaved");
+    if (!notSaved.length) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "qs-notsaved";
+      el.setAttribute("role", "alert");
+      document.body.appendChild(el);
+    }
+    const first = notSaved[0];
+    const what = `${first.payload.over_number - 1}.${first.payload.ball_number} ${first.payload.extras_type !== "none" ? first.payload.extras_type.replace("_", " ") : first.payload.wicket ? "W" : first.payload.runs_bat}`;
+    el.innerHTML = `<strong>⚠️ ${notSaved.length} ball${notSaved.length === 1 ? "" : "s"} not saved</strong> <span>(${esc(what)}: ${esc(first.reason)})</span>
+      <button type="button" data-notsaved="retry">Try again</button><button type="button" data-notsaved="drop">Remove</button>`;
+  }
+
+  document.addEventListener("click", (event) => {
+    const act = event.target.closest("[data-notsaved]")?.dataset.notsaved;
+    if (!act || !notSaved.length) return;
+    const item = notSaved.shift();
+    if (act === "retry") {
+      queue.unshift({ payload: item.payload, legal: item.legal });
+      storeQueue();
+      drain();
+    } else {
+      const inn = innings().find((i) => i.inning_number === item.payload.innings_number);
+      if (inn) unOptimistic(inn, item.payload);
+      render();
+    }
+    storeNotSaved();
+  });
+
+  function restoreNotSaved() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(notSavedKey()) || "[]") || [];
+      const known = new Set(innings().flatMap((inn) => (inn.balls || []).map((b) => b.id)));
+      saved.filter((item) => item?.payload && !known.has(item.payload.client_id)).forEach((item) => notSaved.push(item));
+    } catch (e) {
+      /* nothing kept */
+    }
+    storeNotSaved();
+  }
 
   function storeQueue() {
     try {
@@ -1131,7 +1236,10 @@
     const n = queue.length;
     el.hidden = !n && !draining;
     el.dataset.offline = offline ? "1" : "";
-    el.textContent = offline
+    el.hidden = el.hidden && !authProblem;
+    el.textContent = authProblem
+      ? `${authProblem} · ${n} ball${n === 1 ? "" : "s"} kept on this phone, they save after you sign in`
+      : offline
       ? `No connection · ${n} ball${n === 1 ? "" : "s"} waiting, will save automatically`
       : `Saving ${n || 1} ball${n > 1 ? "s" : ""}…`;
   }
@@ -1160,8 +1268,16 @@
             retryDelay = Math.min(retryDelay * 2, 15000);
             break;
           }
-          // The server said no (e.g. the innings is over): this ball can't be saved as it is.
-          toast(`A ball wasn't saved: ${e.message}`, "error");
+          if (e.status === 401 || e.status === 403) {
+            // Dec 6 2026: signed out / no longer allowed - keep every waiting ball and say so (they save after signing in)
+            authProblem = e.message || "Sign in again to save the waiting balls.";
+            stopped = true;
+            break;
+          }
+          // Dec 6 2026 (Amit: "one dot ball was silently lost"): the server said no (e.g. the innings is over). The
+          // ball is kept in "not saved" with the reason, on screen until the scorer retries or removes it.
+          notSaved.push({ ...item, reason: e.message || "The server didn't accept it." });
+          storeNotSaved();
         }
         offline = false;
         retryDelay = 2000;
@@ -1184,32 +1300,34 @@
   function record(ball) {
     if (busy) {
       // Undo or a fix is still saving: a ball now would be saved before it and the undo could remove the wrong ball
-      // (Oct 31 test: an undone 6 came back). The scorer taps again in a moment.
-      toast("One moment, still saving the last change. Tap again.", "error");
-      return;
+      // (Oct 31 test: an undone 6 came back). Dec 6 2026 (Amit: "one dot ball was silently lost"): the tap is no
+      // longer refused - it is held and added the moment the undo / fix has saved.
+      held.push(ball);
+      toast("Got it - it's added as soon as the last change has saved.");
+      return true;
     }
     const inn = currentInnings();
     const p = players(inn);
     const retiredOut = ball.wicket_type === "retired_out";
     if (!p.striker) {
       toast("Pick the striker first.", "error");
-      return;
+      return false;
     }
     if (!p.bowler && !retiredOut) {
       toast("Pick the striker and bowler first.", "error");
-      return;
+      return false;
     }
     const legal = legalBalls(inn) + pendingLegal;
     const isLegal = !["wide", "no_ball", "retired_out"].includes(ball.extras_type || "none");
     if (inningsOver(inn)) {
       toast("This innings is over. To change the last ball, tap Undo.", "error");
-      return;
+      return false;
     }
     if (needsNewBowler(inn, p.bowler)) {
       // Oct 29 2026: closing "Who bowls next?" let the same bowler bowl the next over (GT match, ball 2.1).
       toast("New over: pick the next bowler first.", "error");
       askBowler("", true);
-      return;
+      return false;
     }
     const payload = {
       innings_number: inn.inning_number,
@@ -1263,6 +1381,7 @@
       const overWkts = overBalls.filter((b) => b.wicket && String(b.wicket_type || "").toLowerCase() !== "retired_out").length;
       askBowler(`Over ${payload.over_number} done: ${overRuns} run${overRuns === 1 ? "" : "s"}${overWkts ? `, ${overWkts} wicket${overWkts === 1 ? "" : "s"}` : ""}${overRuns === 0 && !overWkts ? " · maiden!" : ""}`, true);
     }
+    return true;
   }
 
   // An over has just ended and the bowler for the next ball is still the one who bowled it.
@@ -1416,6 +1535,7 @@
       toast(e.message, "error");
     } finally {
       busy = false;
+      releaseHeld();
     }
   }
 
@@ -2017,6 +2137,7 @@
       toast(e.message, "error");
     } finally {
       busy = false;
+      releaseHeld();
     }
   }
 
@@ -2033,19 +2154,36 @@
     return null;
   }
 
+  // Dec 6 2026 (Amit: "a whole typed over vanished"): typed balls are added until one can't be (a wicket that needs its
+  // details, a new over that needs its bowler, a word not understood); the balls not added yet go back into the box,
+  // so nothing typed is lost - pick the bowler / wicket details and tap Go again.
+  function keepTyped(rest, why) {
+    const input = document.getElementById("qsShortInput");
+    if (input && rest.length) {
+      input.value = rest.join(" ");
+      input.focus();
+    }
+    if (why) toast(why, "error");
+  }
+
   async function playShorthand(text) {
     const tokens = String(text || "").trim().split(/[\s,]+/).filter(Boolean);
-    for (const tok of tokens) {
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = tokens[i];
       const ball = tokenToBall(tok);
       if (ball === "wicket") {
+        keepTyped(tokens.slice(i + 1), tokens.length > i + 1 ? "Wicket: fill in the details, then tap Go for the rest." : "");
         askWicket();
         return; // wait for the wicket details
       }
       if (!ball) {
-        toast(`Didn't understand "${tok}"`, "error");
+        keepTyped(tokens.slice(i), `Didn't understand "${tok}" - fix it and tap Go.`);
         return;
       }
-      record(ball);
+      if (record(ball) === false) {
+        keepTyped(tokens.slice(i), "");
+        return;
+      }
     }
   }
 
@@ -2198,6 +2336,7 @@
       } else {
         await load();
         restoreQueue(); // balls that hadn't saved before a reload / lost connection
+        restoreNotSaved(); // Dec 6 2026: balls the server refused stay on screen until retried or removed
       }
     } catch (e) {
       app.innerHTML = `<section class="qs-card"><h1>Couldn't load</h1><p class="qs-muted">${esc(e.message)}</p><a class="qs-btn primary" href="/score">Back</a></section>`;

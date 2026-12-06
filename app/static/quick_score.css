@@ -146,12 +146,16 @@
 
 .qs-toggle label {
   display: block;
+  position: relative; /* Dec 6 2026: keeps the hidden radio inside its button (it made the page scroll sideways) */
 }
 
 .qs-toggle input {
   position: absolute;
   opacity: 0;
   pointer-events: none;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
 }
 
 .qs-toggle span {
@@ -1124,3 +1128,35 @@ body.quick-score-page .qs-rolebtn.set {
   color: #b91c1c !important;
 }
 .qs-pid { color: #64748b; font-weight: 600; font-size: 0.78em; }
+
+/* Dec 6 2026 (Amit: "one dot ball was silently lost"): a ball the server refused stays on screen until it is tried
+   again or removed (README "Fast ball saves (one match only)") */
+.qs-notsaved {
+  position: fixed;
+  left: 50%;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 2150;
+  width: min(560px, calc(100vw - 24px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #fee2e2;
+  color: #7f1d1d;
+  border: 1px solid #fca5a5;
+  font-size: 0.85rem;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+}
+.qs-notsaved span { flex: 1 1 200px; }
+.qs-notsaved button {
+  border: 1px solid #b91c1c;
+  background: #fff;
+  color: #b91c1c;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-weight: 700;
+  cursor: pointer;
+}

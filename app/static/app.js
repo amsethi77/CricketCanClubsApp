@@ -1010,6 +1010,16 @@ function playerNameLink(name, { member = null, label = null } = {}) {
   return key ? `<a class="player-profile-link" href="/players/${encodeURIComponent(key)}">${text}</a>` : text;
 }
 
+// Dec 6 2026 (Amit: "Open profile doesn't open" under Search player, stats, and follow): the button opens the player's
+// profile page (/players/<Player ID>), like his name. It used to only pick him in a profile box that isn't on that
+// page, so nothing happened. A player without a Player ID keeps the old behaviour.
+function openProfileButton(member) {
+  const key = String(member?.player_id || member?.id || "").trim();
+  return key
+    ? `<a class="secondary-button" href="/players/${encodeURIComponent(key)}">Open profile</a>`
+    : `<button class="secondary-button" type="button" data-player-jump="${escapeHtml(member?.name || "")}">Open profile</button>`;
+}
+
 function normalizePlayerName(value) {
   return String(value || "")
     .trim()
@@ -2912,7 +2922,7 @@ function renderLandingPlayerResults() {
               <p>${stats.matches || 0} matches</p>
               <small>${stats.runs || 0} runs · ${stats.wickets || 0} wickets · ${stats.catches || 0} catches</small>
               <div class="inline-actions">
-                <button class="secondary-button" type="button" data-player-jump="${member.name}">Open profile</button>
+                ${openProfileButton(member)}
                 <button class="secondary-button" type="button" data-follow-player="${member.name}" data-following="${isPlayerFollowed(member.name) ? "false" : "true"}">${isPlayerFollowed(member.name) ? "Unfollow" : "Follow"}</button>
               </div>
             </article>
@@ -2950,7 +2960,7 @@ function renderPerformancePlayerResults() {
               <p>${stats.matches || 0} matches</p>
               <small>${stats.runs || 0} runs · ${stats.wickets || 0} wickets · ${stats.catches || 0} catches</small>
               <div class="inline-actions">
-                <button class="secondary-button" type="button" data-player-jump="${member.name}">Open profile</button>
+                ${openProfileButton(member)}
                 <button class="secondary-button" type="button" data-follow-player="${member.name}" data-following="${isPlayerFollowed(member.name) ? "false" : "true"}">${isPlayerFollowed(member.name) ? "Unfollow" : "Follow"}</button>
               </div>
             </article>
@@ -6143,7 +6153,7 @@ document.addEventListener("click", (event) => {
   if (playerJump) {
     state.selectedPlayerName = playerJump.dataset.playerJump;
     renderDashboard(state.dashboard);
-    elements.playerIdentity.scrollIntoView({ behavior: "smooth", block: "start" });
+    elements.playerIdentity?.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
   const toggle = event.target.closest("[data-list-toggle]");

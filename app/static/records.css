@@ -205,3 +205,15 @@ html body.records-page .rc-head h1 {
     font-size: 0.85rem;
   }
 }
+
+/* Dec 6 2026: player names only (README "Player search on the records page") */
+.rc-names { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.rc-name {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 10px;
+  padding: 12px 14px; border: 1px solid #e5e7eb; border-radius: 14px; background: #fff;
+  color: #111827; text-decoration: none;
+}
+.rc-name strong { font-weight: 600; font-size: 1rem; }
+.rc-name small { grid-column: 1; color: #6b7280; font-size: 0.82rem; margin-top: 2px; }
+.rc-name span { grid-column: 2; grid-row: 1 / span 2; color: #b91c1c; font-size: 1.3rem; }
+.rc-name:hover, .rc-name:focus { border-color: #b91c1c; outline: none; }

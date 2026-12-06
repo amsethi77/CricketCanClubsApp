@@ -7,6 +7,7 @@ import os
 import importlib
 import re
 import pickle
+import collections
 import secrets
 import sqlite3
 import shutil
@@ -208,6 +209,7 @@ try:
         review_scorecard_template_with_llm,
         scorecard_template_from_archive,
         save_store,
+        save_match_fast,
         scoped_store_for_club,
         _club_stat_fixtures,
         _club_dashboard_fixture_view,
@@ -287,6 +289,7 @@ except ModuleNotFoundError:
         review_scorecard_template_with_llm,
         scorecard_template_from_archive,
         save_store,
+        save_match_fast,
         scoped_store_for_club,
         _club_stat_fixtures,
         _club_dashboard_fixture_view,
@@ -359,6 +362,16 @@ def _canonical_dashboard_widget_path(path: str) -> str:
     return f"/dashboard/widgets/{canonical}" if canonical else clean_path
 
 
+SLOW_REQUEST_MS = int(os.getenv("CRICKETCLUBAPP_SLOW_MS", "2000") or 2000)
+_APP_STARTED_AT = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+_SLOW_REQUESTS: "collections.deque[dict[str, Any]]" = collections.deque(maxlen=100)
+
+
+def _note_slow_request(method: str, path: str, status: int, duration_ms: int) -> None:
+    _SLOW_REQUESTS.append({"at": now_iso(), "method": method, "path": path, "status": int(status or 0), "ms": int(duration_ms)})
+    logger.warning("Slow request. method=%s path=%s status=%s duration_ms=%s", method, path, status, duration_ms)
+
+
 @app.middleware("http")
 async def _log_http_requests(request: Request, call_next):
     canonical_path = _canonical_dashboard_widget_path(request.scope.get("path", ""))
@@ -409,8 +422,15 @@ async def _log_http_requests(request: Request, call_next):
             getattr(response, "status_code", 0),
             duration_ms,
         )
+    # Dec 6 2026 (Amit: "Every data page still takes 20-60 seconds to load"): slow requests are kept (last 100) for
+    # Admin Center -> Speed and written to the log, so the real Azure numbers can be seen (README "Speed: pages and
+    # live scores")
+    if duration_ms >= SLOW_REQUEST_MS and not path.startswith(("/assets/", "/uploads/")):
+        _note_slow_request(request.method, path, getattr(response, "status_code", 0), duration_ms)
     if path.startswith("/assets/"):
-        response.headers["Cache-Control"] = "no-cache"
+        # Dec 6 2026: a file asked for with its version (?v=...) never changes - the browser keeps it instead of
+        # asking the server again on every page (each page loads ~15 of them); others are still checked
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if "v=" in query else "no-cache"
     is_html_page = (
         request.method == "GET"
         and getattr(response, "status_code", 500) < 400
@@ -4623,6 +4643,25 @@ def startup_tasks() -> None:
     _start_upload_worker()  # scorecards uploaded before a restart are read now
     threading.Thread(target=_backup_loop, name="database-backups", daemon=True).start()
     threading.Thread(target=_reminder_loop, name="match-reminders", daemon=True).start()
+    threading.Thread(target=_warm_public_pages, name="warm-public-pages", daemon=True).start()
+
+
+def _warm_public_pages() -> None:
+    """Dec 6 2026 (Amit: "no page should look empty for 30-60s"): after a start the first visitor used to wait while the
+    data and the public lists were built (7 s for the live list on Azure). They are built here first, in the
+    background (README "Speed: pages and live scores")."""
+    started = time_module.time()
+    for name, build in (
+        ("live page", lambda: public_live_page()),
+        ("fixtures", lambda: public_fixtures_page()),
+        ("scorecards", lambda: public_scorecards(x_auth_token=None)),
+        ("rankings", lambda: public_rankings_chart()),
+    ):
+        try:
+            build()
+        except Exception:
+            logger.debug("Warming the %s list failed", name, exc_info=True)
+    logger.info("Public pages warmed in %.1f s", time_module.time() - started)
 
 
 _REGISTER_LOCK = threading.Lock()
@@ -6237,8 +6276,11 @@ def records_page() -> FileResponse:
 
 
 @app.get("/api/public/player-suggestions")
-def public_player_suggestions(q: str = "") -> dict[str, Any]:
-    """Return up to eight player-name prefix matches only; short and empty searches disclose nothing."""
+def public_player_suggestions(q: str = "", limit: int = 8) -> dict[str, Any]:
+    """Return up to eight player-name prefix matches only; short and empty searches disclose nothing.
+    Dec 6 2026 (/records player search, README "Player search on the records page"): `limit` (at most 25) and each
+    player's clubs and Player ID, so two players with the same name can be told apart. Names only - no stats."""
+    limit = max(1, min(int(limit or 8), 25))
     query = normalize_name(q)
     if len(query) < 2 or len(query) > 100:
         return {"query": q, "results": []}
@@ -6255,9 +6297,10 @@ def public_player_suggestions(q: str = "") -> dict[str, Any]:
         if not player_key:
             continue
         priority = 0 if normalize_name(name).startswith(query) else 1
-        matching.append((priority, normalize_name(name), {"name": name, "url": f"/players/{quote(player_key)}"}))
+        clubs = [str(link.get("club_name") or "") for link in member.get("club_memberships") or [] if isinstance(link, dict) and link.get("club_name")]
+        matching.append((priority, normalize_name(name), {"name": name, "url": f"/players/{quote(player_key)}", "player_id": player_key, "clubs": list(dict.fromkeys(clubs))[:3]}))
     matching.sort(key=lambda row: (row[0], row[1]))
-    return {"query": q, "results": [row[2] for row in matching[:8]]}
+    return {"query": q, "results": [row[2] for row in matching[:limit]]}
 
 
 @app.get("/api/public/search")
@@ -8151,7 +8194,13 @@ def _member_match_fielding(store: dict[str, Any], key: str, card: dict[str, Any]
 
 @app.get("/api/public/players/{player_key}")
 def public_player_profile(player_key: str) -> dict[str, Any]:
+    # Dec 6 2026 (Amit: "Every data page still takes 20-60 seconds"): a player's page took ~2 s on Azure every time
+    # (it reads every scorecard); it is now kept until the data changes, like the public lists (_public_memo)
     store = load_store()
+    return _public_memo(f"player-profile:{player_key}", store, lambda kept: _public_player_profile_build(kept, player_key))
+
+
+def _public_player_profile_build(store: dict[str, Any], player_key: str) -> dict[str, Any]:
     member = _find_member_by_key(store, player_key)
     if not member:
         raise HTTPException(status_code=404, detail="Player not found.")
@@ -8822,7 +8871,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/scorecards.css?v=20261117s" />
         <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202bulkremove" />
-        <link rel="stylesheet" href="/assets/admin_center.css?v=20261203clubscope" />
+        <link rel="stylesheet" href="/assets/admin_center.css?v=20261206speed2" />
         <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
       </head>
       <body class="acx-page">
@@ -8847,8 +8896,10 @@ def _admin_center_html(request: Request) -> HTMLResponse:
             <div class="detail-stack">
               <nav class="admin-section-nav" aria-label="Admin Center sections" role="tablist">
                 <button class="secondary-button is-active" type="button" role="tab" aria-selected="true" aria-controls="adminSectionAdvertisements" data-admin-section="advertisements">Advertisements</button>
+                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionPlans" data-admin-section="plans">Plans</button>
                 <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionRoles" data-admin-section="roles">RBAC - Permissions</button>
                 <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionVisitors" data-admin-section="visitors">Visitors</button>
+                <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionSpeed" data-admin-section="speed">Speed</button>
                 <button class="secondary-button" type="button" role="tab" aria-selected="false" aria-controls="adminSectionScorecards" data-admin-section="scorecards">Scorecard Tools</button>
                 <details class="admin-club-submenu" open>
                   <summary>Club Administration</summary>
@@ -9065,6 +9116,32 @@ def _admin_center_html(request: Request) -> HTMLResponse:
                   <div id="adminAdvertisementList" class="detail-stack"><p class="empty-state">Loading advertisements...</p></div>
                 </div>
               </section>
+              <!-- Dec 6 2026 (Amit: "Every data page still takes 20-60 seconds to load"): slow requests on this server
+                   (admin_speed.js, README "Speed: pages and live scores") -->
+              <section class="admin-section" id="adminSectionSpeed" data-admin-section-panel="speed" role="tabpanel" hidden>
+                <div class="stack-card">
+                  <div class="panel-head compact-head">
+                    <div>
+                      <p class="section-kicker">Superadmin only</p>
+                      <h2>Slow pages</h2>
+                    </div>
+                  </div>
+                  <div id="adminSpeed"><p class="empty-state">Loading...</p></div>
+                </div>
+              </section>
+              <!-- Dec 5 2026 (Amit: "This should be in the admin center not in the plans page"): Manage plans moved here
+                   from the Plans page (admin_plans.js, README "Manage plans in Admin Center") -->
+              <section class="admin-section" id="adminSectionPlans" data-admin-section-panel="plans" role="tabpanel" hidden>
+                <div class="stack-card">
+                  <div class="panel-head compact-head">
+                    <div>
+                      <p class="section-kicker">Superadmin only</p>
+                      <h2>Manage plans</h2>
+                    </div>
+                  </div>
+                  <div id="adminPlans"><p class="empty-state">Loading plans...</p></div>
+                </div>
+              </section>
               <section class="admin-section" id="adminSectionWhatsApp" data-admin-section-panel="whatsapp" role="tabpanel" hidden>
                 <div class="stack-card">
                   <p class="section-kicker">WhatsApp alerts</p>
@@ -9084,6 +9161,8 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         <script src="/assets/admin_reread.js?v=20261024a"></script>
         <script src="/assets/admin_clubs.js?v=20261203clubscope"></script>
         <script src="/assets/admin_photos.js?v=20261119b"></script>
+        <script src="/assets/admin_plans.js?v=20261205a"></script>
+        <script src="/assets/admin_speed.js?v=20261206a"></script>
       </body>
     </html>
     """
@@ -9109,7 +9188,7 @@ def _club_admin_center_html() -> HTMLResponse:
     <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
     <link rel="stylesheet" href="/assets/admin_clubs.css?v=20261202bulkremove" />
-    <link rel="stylesheet" href="/assets/admin_center.css?v=20261203clubscope" />
+    <link rel="stylesheet" href="/assets/admin_center.css?v=20261206speed2" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
   <body class="acx-page">
@@ -15407,7 +15486,11 @@ def update_scorebook_setup(
     ]
     sync_fixture_scorecard_from_scorebook(match)
     _touch_fixture_audit(match, user_row)
-    save_store(store)
+    # Dec 6 2026 (Amit: "Start scoring hung 3 times"): starting an innings changes only this match - it saves only this
+    # match's rows (README "Fast ball saves (one match only)"); a past scorebook corrected in edit mode keeps the
+    # full save (its stats may change)
+    if edit_mode or not save_match_fast(store, str(match.get("id") or "")):
+        save_store(store)
     if x_lite_response:
         return {"ok": True}  # the Score page reloads the match itself (README "Faster saving")
     return current_dashboard(load_store())
@@ -15429,7 +15512,12 @@ def _save_scored_ball(store: dict[str, Any], match: dict[str, Any], before: tupl
     then it delays"): a ball (or an undo) in the middle of an innings saves only the match - everyone's batting /
     bowling stats and the assistant's documents are rebuilt when an innings or the match finishes (or un-finishes),
     and at any other full save. README "Fast ball-by-ball saving"."""
-    save_store(store, keep_stats=not full and _match_finish_state(match) == before)
+    keep = not full and _match_finish_state(match) == before
+    # Dec 6 2026 (Amit: "saves lagged with a 'Saving 4-6 balls...' queue"): such a save writes only this match's rows
+    # (README "Fast ball saves (one match only)"); anything else - or if that fails - is the full save as before
+    if keep and save_match_fast(store, str(match.get("id") or "")):
+        return
+    save_store(store, keep_stats=keep)
 
 
 @app.post("/api/matches/{match_id}/scorebook/ball")
@@ -17945,6 +18033,39 @@ def _opponent_roster_payload(store: dict[str, Any], fixture: dict[str, Any], clu
     }
 
 
+def _lineup_suggestion(fixture: dict[str, Any], roster: list[str]) -> dict[str, Any]:
+    """Dec 6 2026 (Dhruvika: "While setting the team for a live scoring, make sure that if the fixture was created and
+    if any players have given their availability then they should be pre-Selected and if none then show unchecked as
+    it is right now"). The players to tick first on the line-up step: the Playing XI the captain picked for this
+    fixture, otherwise the players who said they're available for it - only players of this club's roster, at most
+    11. Nothing when nobody answered (everything stays unticked). README "Line-ups ticked from availability"."""
+    on_roster = {name.lower(): name for name in roster}
+    picked = [on_roster[str(name).strip().lower()] for name in fixture.get("selected_playing_xi") or [] if str(name).strip().lower() in on_roster]
+    if picked:
+        return {"names": list(dict.fromkeys(picked))[:LINEUP_MAX], "source": "playing_xi"}
+    statuses = fixture.get("availability_statuses") if isinstance(fixture.get("availability_statuses"), dict) else {}
+    available = [on_roster[str(name).strip().lower()] for name, status in statuses.items()
+                 if str(status or "").strip().lower() == "available" and str(name).strip().lower() in on_roster]
+    available = sorted(dict.fromkeys(available), key=str.lower)
+    return {"names": available[:LINEUP_MAX], "source": "availability" if available else "", "available_count": len(available)}
+
+
+def _opponent_lineup_suggestion(store: dict[str, Any], fixture: dict[str, Any], club: dict[str, Any], opponent_roster: list[str]) -> dict[str, Any]:
+    """The other team's players to tick first, when the other team is a club in the app and has its own fixture for
+    the same game (same date, against this club): its Playing XI or its available players."""
+    opponent = _find_club_by_name(store, str(fixture.get("opponent") or ""))
+    if not opponent or not opponent_roster:
+        return {"names": [], "source": ""}
+    day = str(fixture.get("date") or "")[:10]
+    for other in store.get("fixtures", []) or []:
+        if (isinstance(other, dict) and other is not fixture and str(other.get("club_id") or "") == str(opponent.get("id") or "")
+                and str(other.get("date") or "")[:10] == day
+                and _find_club_by_name(store, str(other.get("opponent") or "")) is not None
+                and str((_find_club_by_name(store, str(other.get("opponent") or "")) or {}).get("id") or "") == str(club.get("id") or "")):
+            return _lineup_suggestion(other, opponent_roster)
+    return {"names": [], "source": ""}
+
+
 @app.get("/api/quick-score/{match_id}")
 def quick_score_state(match_id: str, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
     user_row, current_club_id = _auth_user_from_token(x_auth_token)
@@ -17985,6 +18106,10 @@ def quick_score_state(match_id: str, x_auth_token: str | None = Header(default=N
         # well same as heartlake and add new players same how it is today"): when the other team is a club in the
         # app, its players can be ticked too. README "Line-ups and guest matches".
         **_opponent_roster_payload(store, fixture, club),
+        # Dec 6 2026: players ticked first when no line-up is saved yet (Playing XI, else "available"), README
+        # "Line-ups ticked from availability"
+        "lineup_suggestion": _lineup_suggestion(fixture, _club_member_names(store, club)),
+        "opponent_lineup_suggestion": _opponent_lineup_suggestion(store, fixture, club, _opponent_roster_payload(store, fixture, club).get("opponent_roster") or []),
         "lineups": lineups,
         # Matches already being scored before line-ups were required carry on without them.
         "lineups_ready": _lineups_ready(lineups) or started,
@@ -19062,6 +19187,24 @@ def _find_user_for_admin(connection: sqlite3.Connection, identifier: str) -> sql
     return rows[0] if len(rows) == 1 else None
 
 
+@app.get("/api/admin/slow-requests")
+def admin_slow_requests(x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    """Dec 6 2026 (Amit: "Every data page still takes 20-60 seconds to load"): the requests that took 2 s or more since
+    the app last started (this server only, newest first) and which pages they were, for Admin Center -> Speed
+    (README "Speed: pages and live scores")."""
+    _require_superadmin(x_auth_token)
+    rows = list(_SLOW_REQUESTS)[::-1]
+    by_path: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        key = re.sub(r"/[0-9a-f]{6,}(?=/|$)|/\d+(?=/|$)", "/…", row["path"])
+        item = by_path.setdefault(key, {"path": key, "count": 0, "max_ms": 0, "total_ms": 0})
+        item["count"] += 1
+        item["max_ms"] = max(item["max_ms"], row["ms"])
+        item["total_ms"] += row["ms"]
+    summary = sorted(({**item, "avg_ms": round(item["total_ms"] / item["count"])} for item in by_path.values()), key=lambda item: (-item["count"], -item["max_ms"]))
+    return {"threshold_ms": SLOW_REQUEST_MS, "requests": rows[:100], "pages": summary[:30], "since": _APP_STARTED_AT}
+
+
 @app.get("/api/admin/subscriptions")
 def admin_subscriptions(x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
     _require_superadmin(x_auth_token)
@@ -19827,7 +19970,7 @@ def _process_upload_job(job: dict[str, Any]) -> dict[str, Any]:
                 current = get_archive_or_404(fresh, upload_id)
             except ValueError:
                 return {"message": "The scorecard was deleted while it was read."}
-            added_later = {key: current[key] for key in ("second_photo_file", "second_photo_hash", "second_photo_name", "second_preview_url") if current.get(key) and not record.get(key)}
+            added_later = {key: current[key] for key in ("second_photo_file", "second_photo_hash", "second_photo_name", "second_preview_url", "second_photo_innings") if current.get(key) and not record.get(key)}
             if added_later:
                 added_later["second_photo_read"] = False
             current.clear()
@@ -22225,13 +22368,18 @@ async def scorecard_upload_second_photo(
     status = str(upload.get("status") or "").lower()
     if status in {"rejected", "duplicate"}:
         raise HTTPException(status_code=409, detail="This scorecard was rejected. Upload it again instead.")
-    if str(upload.get("status") or "") == UPLOAD_PROCESSING:
-        raise HTTPException(status_code=409, detail="The other innings photo is still being read. Wait for the notification, then check the scorecard.")
+    # Dec 6 2026 (Dhruvika: "I uploaded both innings score and it did not read the second innings scorecard. This is a
+    # critical bug"): the upload page sends the 2nd innings photo right after the 1st, while the 1st is still being
+    # read in the background - this answered "still being read" (409) and the page ignored a 409, so the 2nd photo
+    # was silently lost. The background reader already reads a 2nd photo that arrives while the 1st is read
+    # (`_process_upload_job` "added_later"), so the photo is now taken while reading too.
+    reading = str(upload.get("status") or "") == UPLOAD_PROCESSING
     template = _scorecard_pick_template(upload) or {}
-    if _template_innings_count(template) >= 2:
+    if not reading and _template_innings_count(template) >= 2:
         raise HTTPException(status_code=409, detail="This scorecard already has both innings.")
     # Nov 25 2026 (Dhruvika): which innings this photo is (1st / 2nd); the button says it, else the missing one
-    slot = innings_number if innings_number in (1, 2) else _missing_innings_number(template)
+    # (while the 1st photo is still being read there is no innings yet: the other photo is the 2nd innings)
+    slot = innings_number if innings_number in (1, 2) else (2 if reading else _missing_innings_number(template))
     uploaded = await file.read()
     # Nov 27 2026: any format (a PDF's first page, TIFF, BMP ... become a JPG)
     pages, _ = _upload_pages(uploaded, file.filename or "", max_pages=1)

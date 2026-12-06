@@ -7118,7 +7118,15 @@ def load_store() -> dict[str, Any]:
     store["_cache_signature"] = _signature_text(current_signature)
 
     # ✅ cache only, NO DB writes
-    _write_text_atomic(CACHE_FILE, json.dumps(store, separators=(",", ":")))
+    # Dec 6 2026 (Amit: "Every data page still takes 20-60 seconds to load"): store_cache.json (several MB) is only read
+    # when the database can't be (a fallback), but was rewritten after every reload - on Azure's network disk that is
+    # slow and happened on many requests. It is now refreshed at most every 10 minutes (and by a full save).
+    try:
+        stale = not CACHE_FILE.exists() or time.time() - CACHE_FILE.stat().st_mtime > 600
+    except OSError:
+        stale = True
+    if stale:
+        _write_text_atomic(CACHE_FILE, json.dumps(store, separators=(",", ":")))
     _STORE_CACHE_SIGNATURE = current_signature
     _STORE_CACHE_PAYLOAD = _fast_clone(store)
     if _DASHBOARD_CACHE:
@@ -7178,6 +7186,98 @@ def _save_store(store: dict[str, Any]) -> None:
     if _DASHBOARD_CACHE:
         _DASHBOARD_CACHE.clear()
     logger.debug("Save store complete.")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Dec 6 2026 (Amit, testing a dummy match: "saves lagged with a 'Saving 4-6 balls...' queue ... Start scoring hung
+# 3 times"; fix order "1) scoring saves - fast, atomic, never silently drop a ball"). A ball in the middle of an
+# innings used to save the WHOLE store: every club, member, fixture and scorecard compared row by row (~14,000 rows)
+# and the whole store_cache.json (several MB) rewritten - fine on a laptop, seconds on Azure's network disk, so taps
+# queued up. Now such a save writes only that one match's rows (its fixture, scorecard, performances and
+# scorebook innings / batters / bowlers / balls) in one transaction, using the same INSERT statements as the full
+# save (_write_relational_state run against a writer that keeps only this match's fixture rows). README "Fast ball
+# saves (one match only)".
+# ---------------------------------------------------------------------------------------------------------------
+_MATCH_TABLES = (
+    "fixtures", "fixture_scorecards", "fixture_availability", "fixture_playing_xi", "fixture_performances",
+    "fixture_commentary", "fixture_scorebook_innings", "fixture_scorebook_batters", "fixture_scorebook_bowlers",
+    "fixture_scorebook_balls",
+)
+
+
+class _OneMatchWriter:
+    """Looks like a sqlite3 connection to _write_relational_state, but only runs the INSERTs of one fixture's rows
+    (every other statement - clubs, members, archives, the "DELETE FROM table" of a full rewrite - is skipped)."""
+
+    def __init__(self, connection: sqlite3.Connection, match_id: str):
+        self.real = connection
+        self.match_id = match_id
+        self.rows = 0
+
+    def __enter__(self) -> "_OneMatchWriter":
+        return self  # the caller's own transaction (save_match_fast) covers it
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        return False
+
+    def executescript(self, script: str) -> Any:
+        return None
+
+    def execute(self, sql: str, params: Any = ()) -> Any:
+        text = " ".join(str(sql).split())
+        if text.upper().startswith(("SELECT", "PRAGMA", "WITH")):
+            return self.real.execute(sql, params)
+        found = _DIFF_INSERT.match(text)
+        if found and found.group(1) in _MATCH_TABLES:
+            columns = [part.strip() for part in found.group(2).split(",")]
+            key = "id" if found.group(1) == "fixtures" else "fixture_id"
+            values = params if isinstance(params, (list, tuple)) else [params.get(column) for column in columns]
+            if key in columns and str(values[columns.index(key)]) == self.match_id:
+                self.rows += 1
+                return self.real.execute(sql, params)
+        return None
+
+    def executemany(self, sql: str, seq: Any) -> Any:
+        for params in seq:
+            self.execute(sql, params)
+        return None
+
+
+def save_match_fast(store: dict[str, Any], match_id: str) -> bool:
+    """Save one match's rows only (see above). False when it couldn't be done that way - the caller then does the
+    full save. Only for changes that touch nothing but this match (a ball / an undo in the middle of an innings)."""
+    global _STORE_CACHE_SIGNATURE, _STORE_CACHE_PAYLOAD
+    match_id = str(match_id or "")
+    try:
+        normalized = normalize_store(store)
+        fixture = next((item for item in normalized.get("fixtures", []) or [] if str(item.get("id") or "") == match_id), None)
+        if fixture is None:
+            return False
+        ensure_database()
+        with _connection() as connection:
+            for table in _MATCH_TABLES:
+                connection.execute(f'DELETE FROM "{table}" WHERE {"id" if table == "fixtures" else "fixture_id"} = ?', (match_id,))
+            writer = _OneMatchWriter(connection, match_id)
+            _SAVE_OPTIONS.keep_stats = True  # stats are not touched (they're rebuilt when an innings ends)
+            try:
+                _write_relational_state(writer, {**normalized, "fixtures": [fixture]})
+            finally:
+                _SAVE_OPTIONS.keep_stats = False
+            if not writer.rows:
+                raise RuntimeError("the match's rows were not written")
+            _bump_store_version(connection)
+        _STORE_CACHE_SIGNATURE = _database_signature()
+        normalized["llm_documents"] = list(store.get("llm_documents") or (_STORE_CACHE_PAYLOAD or {}).get("llm_documents") or [])
+        normalized["_cache_signature"] = _signature_text(_STORE_CACHE_SIGNATURE)
+        # store_cache.json is only read when the database can't be (a fallback): it is brought up to date at the next
+        # full save instead of on every ball
+        _STORE_CACHE_PAYLOAD = _fast_clone(normalized)
+        if _DASHBOARD_CACHE:
+            _DASHBOARD_CACHE.clear()
+        return True
+    except Exception:
+        logger.exception("Fast match save failed for %s; doing a full save", match_id)
+        return False
 
 
 def get_match_or_404(store: dict[str, Any], match_id: str) -> dict[str, Any]:

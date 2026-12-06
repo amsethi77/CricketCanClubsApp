@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/assets/styles.css?v=20261202namescaptains" />
     <link rel="stylesheet" href="/assets/live.css?v=20261030m" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261030m" />
-    <link rel="stylesheet" href="/assets/records.css?v=20261202playersearch" />
+    <link rel="stylesheet" href="/assets/records.css?v=20261206a" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
   <!-- Public player-name search. Empty/short queries return no records; results are limited to matching players.
@@ -24,41 +24,28 @@
         <header class="rc-head">
           <div class="cc-share-row">
             <div>
-              <p class="rc-kicker">Player records</p>
-              <h1>Search by player name</h1>
+              <p class="rc-kicker">Player search</p>
+              <h1>Find a player</h1>
             </div>
             <button type="button" class="cc-share" data-share>🔗 Share</button>
           </div>
-          <p class="rc-lede">Enter at least two letters of a player's name. Results and filters are limited to matches where that player appears.</p>
+          <p class="rc-lede">Type at least two letters of a player's name, then tap his name to open his profile.</p>
         </header>
-        <form id="rcForm" class="rc-form" role="search">
+        <!-- Dec 6 2026 (Dhruvika: "Player search should only show the matching player names and then should allow you to
+             click on a particular name and then it should open his profile page"): names only, no records tables.
+             README "Player search on the records page". -->
+        <form id="rcForm" class="rc-form" role="search" autocomplete="off">
           <div class="rc-search">
-            <input id="rcQuery" name="q" type="search" placeholder="Player name (2+ letters)" autocomplete="off" minlength="2" maxlength="100" aria-label="Search by player name" />
+            <input id="rcQuery" name="q" type="search" placeholder="Player name (2+ letters)" autocomplete="off" maxlength="100" aria-label="Search by player name" aria-controls="rcResults" />
             <button type="submit" class="rc-btn">🔎 Search</button>
-          </div>
-          <nav class="rc-views" role="tablist" aria-label="What to list">
-            <button type="button" role="tab" data-view="players">👤 Players</button>
-            <button type="button" role="tab" data-view="batting">🏏 Batting innings</button>
-            <button type="button" role="tab" data-view="bowling">🎯 Bowling spells</button>
-            <button type="button" role="tab" data-view="matches">📋 Matches</button>
-          </nav>
-          <div class="rc-filters">
-            <label>Club<select name="club" id="rcClub"><option value="">All clubs</option></select></label>
-            <label>Country<select name="country" id="rcCountry"><option value="">All countries</option></select></label>
-            <label>Year<select name="year" id="rcYear"><option value="">All years</option></select></label>
-            <label>Tournament<select name="league" id="rcLeague"><option value="">All matches</option></select></label>
-            <label data-for="players batting">Runs at least<input name="min_runs" id="rcMinRuns" type="number" min="0" inputmode="numeric" placeholder="e.g. 50" /></label>
-            <label data-for="players bowling">Wickets at least<input name="min_wickets" id="rcMinWickets" type="number" min="0" inputmode="numeric" placeholder="e.g. 5" /></label>
-            <label data-for="players">Sort by<select name="sort" id="rcSort"><option value="">Most runs</option><option value="wickets">Most wickets</option><option value="matches">Most matches</option><option value="average">Best batting average</option></select></label>
-            <label data-for="batting bowling">Order<select name="order" id="rcOrder"><option value="">Best first</option><option value="date">Newest first</option></select></label>
           </div>
         </form>
         <p id="rcCount" class="rc-count" role="status"></p>
-        <div id="rcResults" class="rc-results"><p class="rc-empty">Loading records…</p></div>
+        <ul id="rcResults" class="rc-names" aria-label="Matching players"></ul>
       </section>
     </main>
     <script src="/assets/public_header.js?v=20261204playerprofile"></script>
     <script src="/assets/share.js?v=20261129a"></script>
-    <script src="/assets/records.js?v=20261202playersearch"></script>
+    <script src="/assets/records.js?v=20261206a"></script>
   </body>
 </html>

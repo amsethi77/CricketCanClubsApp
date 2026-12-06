@@ -334,7 +334,29 @@
   }
 
   // ---------- Load ----------
-  (async () => {
+  // Dec 6 2026 (Amit: "Live page does show LIVE NOW, but only after 30-60 seconds"): the page used to load once, so a
+  // match that started after it opened only showed after a reload. It now checks again every 20 s while the page is
+  // on screen (README "Speed: pages and live scores").
+  let homeLoading = false;
+  async function loadHome() {
+    if (homeLoading) return;
+    homeLoading = true;
+    try {
+      await loadHomeOnce();
+    } catch (e) {
+      /* keep what is shown; try again at the next check */
+    } finally {
+      homeLoading = false;
+    }
+  }
+  setInterval(() => {
+    if (document.visibilityState === "visible") loadHome();
+  }, 20000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") loadHome();
+  });
+
+  async function loadHomeOnce() {
     const [live, fixtures, scorecards, clubs] = await Promise.all([
       getJson("/api/public/live-page"),
       getJson("/api/public/fixtures-page"),
@@ -380,5 +402,6 @@
     upcomingEl.innerHTML = upcoming.length
       ? upcoming.slice(0, 5).map(listRow).join("")
       : empty("No upcoming fixtures scheduled yet.", "/fixtures", "See all fixtures");
-  })();
+  }
+  loadHome();
 })();

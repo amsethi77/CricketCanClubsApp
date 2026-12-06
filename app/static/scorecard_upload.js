@@ -116,9 +116,12 @@
         // the 1st photo is saved; now the 2nd innings photo (a problem here doesn't lose the 1st upload)
         const body2 = new FormData();
         body2.append("file", second);
+        body2.append("innings_number", "2"); // Dec 6 2026: the 2nd box is the 2nd innings
         const response2 = await fetch(`/api/scorecards/${encodeURIComponent(data.upload.id)}/second-photo`, { method: "POST", headers: { "X-Auth-Token": token() }, body: body2 });
         const data2 = await response2.json().catch(() => ({}));
-        if (!response2.ok && response2.status !== 409) {
+        // Dec 6 2026 (Dhruvika: "it did not read the second innings scorecard"): a refused 2nd photo (409 too) is said,
+        // never dropped silently
+        if (!response2.ok) {
           clearInterval(timer);
           say(`1st photo uploaded, but the 2nd innings photo wasn't added: ${data2.detail || "please try again"}. Add it from the next page.`, true);
           setTimeout(() => (location.href = previewUrl), 3500);

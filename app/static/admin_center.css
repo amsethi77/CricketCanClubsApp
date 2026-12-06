@@ -688,3 +688,18 @@ body.acx-page .page-shell .rbac-matrix td {
     white-space: nowrap;
   }
 }
+
+
+/* Dec 5 2026: Admin Center -> Plans (admin_plans.js, README "Manage plans in Admin Center") */
+.acp-counts { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0 14px; }
+.acp-counts span { padding: 8px 14px; border-radius: 12px; background: #f1f5f9; font-weight: 600; }
+.acp-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid #eef2f7; border-radius: 14px; margin-top: 14px; }
+.acp-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.acp-table th, .acp-table td { padding: 9px 12px; border-bottom: 1px solid #f1f5f9; text-align: left; white-space: nowrap; }
+.acp-table thead th { background: #f8fafc; font-weight: 700; }
+#adminSectionPlans, #adminSectionPlans .stack-card, #adminPlans { min-width: 0; max-width: 100%; }
+#adminPlans .acp-table-wrap { max-width: 100%; }
+#adminSectionSpeed, #adminSectionSpeed .stack-card, #adminSpeed { min-width: 0; max-width: 100%; }
+#adminSpeed h3 { margin: 14px 0 6px; font-size: 15px; }
+body.acx-page .page-shell .admin-section-nav [data-admin-section="plans"]::before { content: "💳"; }
+body.acx-page .page-shell .admin-section-nav [data-admin-section="speed"]::before { content: "⚡"; }
