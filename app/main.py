@@ -157,6 +157,7 @@ try:
     import ai_vision as ai_vision
     import ai_chat as ai_chat
     import assistant_rag as assistant_rag
+    import oauth_login as oauth_login
     import usage_meter as usage_meter
     import ai_accuracy as ai_accuracy
     from llm_service import clear_query_cache, infer as llm_infer, list_llm_documents, list_prompt_manifest, reindex_llm_corpus
@@ -239,6 +240,7 @@ except ModuleNotFoundError:
     from app import ai_accuracy
     from app import ai_chat
     from app import assistant_rag
+    from app import oauth_login
     from app.llm_service import clear_query_cache, infer as llm_infer, list_llm_documents, list_prompt_manifest, reindex_llm_corpus
     from app.player_merge import MergeError, choose_survivor, merge_members_in_store
     from app.ai_duplicate_engine import AIDuplicateEngine, identity_names
@@ -1887,7 +1889,7 @@ class RegisterRequest(BaseModel):
     display_name: str
     mobile: str = ""
     email: str = ""
-    password: str
+    password: str = ""
     role: str = "player"
     roles: list[str] | str | None = None
     primary_club_id: str = ""
@@ -1902,6 +1904,8 @@ class RegisterRequest(BaseModel):
     # Nov 10 2026 (Amit): the player's own city and country
     city: str = ""
     country: str = ""
+    # Dec 15 2026: registering after "Continue with Google / Apple" (README "Sign in with Google or Apple")
+    oauth_ticket: str = ""
 
 
 class SignInRequest(BaseModel):
@@ -5199,10 +5203,17 @@ def _club_season_rankings(store: dict[str, Any], club: dict[str, Any], season: s
             "matches": int(row.get("matches") or 0),
             "trend": trend,
             "value": value,
+            "club": str(club.get("short_name") or club.get("name") or ""),
         }
 
+    try:
+        captains = _season_captain_rankings(store, str(season), club_id)
+    except Exception:  # the captains tab must never take the rankings page down
+        logger.exception("Captain rankings failed")
+        captains = []
     return {
         "club": {"id": club_id, "name": str(club.get("name") or "")},
+        "captains": captains,
         "batting": [map_row(row, "batting") for row in batting],
         "bowling": [map_row(row, "bowling") for row in bowling],
         "fielding": [map_row(row, "fielding") for row in fielding],
@@ -5283,11 +5294,22 @@ def _season_rankings(store: dict[str, Any]) -> dict[str, Any]:
     except sqlite3.Error:
         captain_member_ids = set()
 
+    member_clubs = _rankings_member_clubs(store)
+
+    def with_club(row: dict[str, Any]) -> dict[str, Any]:
+        return dict(row, club=member_clubs.get(str(row.get("member_id") or ""), ""))
+
+    try:
+        captains = _season_captain_rankings(store, str(season))
+    except Exception:  # the captains tab must never take the rankings page down
+        logger.exception("Captain rankings failed")
+        captains = []
     payload = {
         "season": str(season),
-        "batting": [bat(row, index + 1) for index, row in enumerate(batting)],
-        "bowling": [bowl(row, index + 1) for index, row in enumerate(bowling)],
-        "fielding": [field(row, index + 1) for index, row in enumerate(fielding)],
+        "batting": [with_club(bat(row, index + 1)) for index, row in enumerate(batting)],
+        "bowling": [with_club(bowl(row, index + 1)) for index, row in enumerate(bowling)],
+        "fielding": [with_club(field(row, index + 1)) for index, row in enumerate(fielding)],
+        "captains": captains,
         "captain_member_ids": sorted(captain_member_ids),
         "season_rows": {str(row.get("member_id")): row for row in season_rows},
         "minimum_matches": _RANKINGS_MINIMUM_MATCHES,
@@ -5295,6 +5317,59 @@ def _season_rankings(store: dict[str, Any]) -> dict[str, Any]:
     if key:
         _RANKINGS_CACHE.update({"key": key, "payload": payload})
     return payload
+
+
+# Dec 10 2026 (Amit: "align the look and feel just same as how it is in this video - availability, players stats,
+# rankings"): the rankings page now has Batters / Bowlers / Fielders / Clubs / Captains tabs like the video, so each
+# player row also says his club, and there is a captains table: matches captained this season and how many were won.
+# Only captains someone actually picked (on the scorecard or in the live line-up) count - never the app's guess.
+def _rankings_member_clubs(store: dict[str, Any]) -> dict[str, str]:
+    clubs_by_id = {str(club.get("id") or ""): club for club in store.get("clubs", []) or [] if isinstance(club, dict)}
+    names: dict[str, str] = {}
+    for member in store.get("members", []) or []:
+        if not isinstance(member, dict):
+            continue
+        club = clubs_by_id.get(str(member.get("primary_club_id") or ""))
+        label = str((club or {}).get("short_name") or (club or {}).get("name") or member.get("primary_club_name") or "").strip()
+        if not label:
+            continue
+        for key in (member.get("id"), member.get("player_id")):
+            if str(key or "").strip():
+                names[str(key).strip()] = label
+    return names
+
+
+def _season_captain_rankings(store: dict[str, Any], season: str, club_id: str = "") -> list[dict[str, Any]]:
+    member_clubs = _rankings_member_clubs(store)
+    records: dict[str, dict[str, Any]] = {}
+    for game in _rag_card_games(store):
+        if str(game.get("year") or "") != str(season):
+            continue
+        card = game.get("card") or {}
+        picked = [cap for cap in card.get("captains") or [] if isinstance(cap, dict) and cap.get("name") and not cap.get("name_auto") and not cap.get("captain_auto")]
+        picked += [{"team": item.get("team"), "name": (item.get("roles") or {}).get("captain")}
+                   for item in card.get("lineup_roles") or [] if isinstance(item, dict) and isinstance(item.get("roles"), dict) and (item.get("roles") or {}).get("captain")]
+        seen: set[int] = set()
+        for cap in picked:
+            index = next((at for at, team in enumerate(game["teams"]) if _same_team_name(team, cap.get("team"))), None)
+            if index is None or index in seen:
+                continue
+            if club_id and str(game["club_ids"][index] or "") != str(club_id):
+                continue
+            person = _member_for_card_name(store, cap.get("name"), cap.get("team"))
+            if not person:
+                continue
+            seen.add(index)
+            member_key = str(person.get("id") or _member_public_key(person))
+            record = records.setdefault(member_key, {
+                "member_id": member_key, "player_name": str(person.get("name") or person.get("full_name") or "Player"),
+                "club": member_clubs.get(member_key) or str(game["club_names"][index] or ""), "played": 0, "won": 0, "lost": 0,
+            })
+            record["played"] += 1
+            if game["outcome"] == "win":
+                record["won" if game["winner"] == index else "lost"] += 1
+    rows = sorted(records.values(), key=lambda row: (-row["won"], -(row["won"] / row["played"] if row["played"] else 0), -row["played"], row["player_name"].casefold()))
+    return [dict(row, rank=at + 1, win_rate=round(row["won"] / row["played"], 3) if row["played"] else 0.0) for at, row in enumerate(rows)]
 
 
 @app.get("/api/rankings")
@@ -5372,6 +5447,7 @@ def rankings(
             "batting": club_top["batting"],
             "bowling": club_top["bowling"],
             "fielding": club_top["fielding"],
+            "captains": {"top": [dict(row, is_me=bool(member_id) and row["member_id"] == member_id) for row in club_payload["captains"][:10]], "ranked_players": len(club_payload["captains"])},
             "captain_member_ids": club_payload["captain_member_ids"],
         }
 
@@ -5383,6 +5459,7 @@ def rankings(
         "batting": top("batting"),
         "bowling": top("bowling"),
         "fielding": top("fielding"),
+        "captains": {"top": [dict(row, is_me=bool(member_id) and row["member_id"] == member_id) for row in full["captains"][:10]], "ranked_players": len(full["captains"])},
         "captain_member_ids": full["captain_member_ids"],
     }
 
@@ -10612,8 +10689,303 @@ def register_club_page() -> FileResponse:
     return _page_response("register_club.html")
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Sign in / register with Google or Apple. Dec 15 2026 (Amit: "Player registration also we should do using Oauth2 -
+# google Apple or third party credentials"; Dhruvika: Google + Apple, and an email that already belongs to a player
+# links to that player, so nobody gets a second Player ID). The provider part is in oauth_login.py. README "Sign in
+# with Google or Apple".
+#   1. /auth/oauth/<provider>/start -> the provider's page (state, nonce and the PKCE verifier kept in app_oauth_states)
+#   2. /auth/oauth/<provider>/callback -> the code is swapped for the ID token, then:
+#      a) this Google / Apple account was used before -> signed in
+#      b) an account with that (verified) email exists -> linked and signed in
+#      c) otherwise -> /register?oauth=<ticket>: the form is filled in (name, email; the player whose email it is,
+#         if there is one) and no password is asked; Create account links the Google / Apple account.
+#   Signing in ends on /signin?oauth_done=<one-time code>; signin.js swaps the code for the session
+#   (POST /api/auth/oauth/finish), so no session token is ever put in a URL.
+# ---------------------------------------------------------------------------------------------------------------
+_OAUTH_STATE_MINUTES = 10
+_OAUTH_TICKET_MINUTES = 30
+_OAUTH_DONE_MINUTES = 2
+_OAUTH_BROWSER_COOKIE = "cricketClubAppOAuthBrowser"
+
+
+def _oauth_ensure_tables(connection: sqlite3.Connection) -> None:
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS app_oauth_identities (
+          provider TEXT NOT NULL,
+          subject TEXT NOT NULL,
+          user_id INTEGER NOT NULL,
+          email TEXT,
+          created_at TEXT NOT NULL,
+          last_used_at TEXT,
+          PRIMARY KEY (provider, subject),
+          FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS app_oauth_states (
+          state TEXT PRIMARY KEY,
+          provider TEXT NOT NULL,
+          nonce TEXT NOT NULL,
+          code_verifier TEXT NOT NULL,
+          next_url TEXT,
+          browser TEXT,
+          created_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS app_oauth_pending (
+          ticket TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          provider TEXT,
+          subject TEXT,
+          email TEXT,
+          email_verified INTEGER NOT NULL DEFAULT 0,
+          name TEXT,
+          member_id TEXT,
+          user_id INTEGER,
+          next_url TEXT,
+          browser TEXT,
+          created_at REAL NOT NULL
+        );
+        """
+    )
+    for table in ("app_oauth_states", "app_oauth_pending"):  # tables made before the browser check existed
+        if "browser" not in {row[1] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()}:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN browser TEXT")
+
+
+def _oauth_safe_next(value: Any) -> str:
+    text = str(value or "").strip()
+    return text if re.match(r"^/(?![/\\])", text) else ""
+
+
+def _oauth_pending_get(ticket: Any, kind: str = "register", browser: Any = None) -> dict[str, Any] | None:
+    """The ticket / one-time code, only in the browser that started the sign-in (cookie set on /start), so a link
+    someone is sent can't sign them into another person's account."""
+    clean = str(ticket or "").strip()
+    if not clean:
+        return None
+    limit = _OAUTH_TICKET_MINUTES if kind == "register" else _OAUTH_DONE_MINUTES
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        _oauth_ensure_tables(connection)
+        connection.execute("DELETE FROM app_oauth_pending WHERE created_at < ?", (time_module.time() - _OAUTH_TICKET_MINUTES * 60,))
+        row = connection.execute("SELECT * FROM app_oauth_pending WHERE ticket = ? AND kind = ?", (clean, kind)).fetchone()
+    if not row or float(row["created_at"] or 0) < time_module.time() - limit * 60:
+        return None
+    if not row["browser"] or not hmac.compare_digest(str(row["browser"]), str(browser or "")):
+        return None
+    return {key: row[key] for key in row.keys()} | {"email_verified": bool(row["email_verified"])}
+
+
+def _oauth_pending_delete(ticket: Any) -> None:
+    with _auth_connection() as connection:
+        _oauth_ensure_tables(connection)
+        connection.execute("DELETE FROM app_oauth_pending WHERE ticket = ?", (str(ticket or "").strip(),))
+
+
+def _oauth_link_identity(connection: sqlite3.Connection, person: dict[str, Any], user_id: int) -> None:
+    _oauth_ensure_tables(connection)
+    connection.execute(
+        """
+        INSERT INTO app_oauth_identities (provider, subject, user_id, email, created_at, last_used_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(provider, subject) DO UPDATE SET user_id = excluded.user_id, email = excluded.email, last_used_at = excluded.last_used_at
+        """,
+        (person["provider"], person["subject"], int(user_id), person.get("email") or "", now_iso(), now_iso()),
+    )
+
+
+def _oauth_member_for_email(store: dict[str, Any], connection: sqlite3.Connection, email: str) -> dict[str, Any] | None:
+    """The player whose saved email this is, when exactly one has it and no account uses him yet."""
+    clean = str(email or "").strip().lower()
+    if not clean:
+        return None
+    found = [member for member in store.get("members", []) or [] if isinstance(member, dict) and str(member.get("email") or "").strip().lower() == clean]
+    if len(found) != 1:
+        return None
+    if connection.execute("SELECT 1 FROM app_users WHERE member_id = ? LIMIT 1", (str(found[0].get("id") or ""),)).fetchone():
+        return None
+    return found[0]
+
+
+def _oauth_error_redirect(message: str) -> RedirectResponse:
+    response = RedirectResponse(url=f"/signin?{urlencode({'oauth_error': message})}", status_code=303)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/auth/oauth/providers")
+def oauth_providers() -> dict[str, Any]:
+    enabled = oauth_login.enabled_providers()
+    return {"providers": [{"id": key, "label": oauth_login.PROVIDER_LABELS[key]} for key in oauth_login.PROVIDERS if enabled.get(key)]}
+
+
+@app.get("/auth/oauth/{provider}/start")
+def oauth_start(provider: str, request: Request, next: str = "") -> RedirectResponse:
+    if provider not in oauth_login.PROVIDERS or not oauth_login.enabled_providers().get(provider):
+        return _oauth_error_redirect("That sign-in option isn't switched on yet.")
+    state = oauth_login.new_state()
+    browser = str(request.cookies.get(_OAUTH_BROWSER_COOKIE) or "") or secrets.token_urlsafe(18)
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        _oauth_ensure_tables(connection)
+        connection.execute("DELETE FROM app_oauth_states WHERE created_at < ?", (time_module.time() - _OAUTH_STATE_MINUTES * 60,))
+        connection.execute(
+            "INSERT INTO app_oauth_states (state, provider, nonce, code_verifier, next_url, browser, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (state["state"], provider, state["nonce"], state["code_verifier"], _oauth_safe_next(next), browser, time_module.time()),
+        )
+    logger.info("OAuth sign-in started. provider=%s", provider)
+    response = RedirectResponse(url=oauth_login.authorize_url(provider, str(request.base_url), state), status_code=303)
+    response.headers["Cache-Control"] = "no-store"
+    response.set_cookie(_OAUTH_BROWSER_COOKIE, browser, max_age=3600, httponly=True, samesite="lax", path="/",
+                        secure=str(oauth_login.public_base_url(str(request.base_url))).startswith("https://"))
+    return response
+
+
+def _oauth_callback(provider: str, request: Request, code: str, state: str, error: str, apple_user: str = "") -> RedirectResponse:
+    if provider not in oauth_login.PROVIDERS:
+        return _oauth_error_redirect("Unknown sign-in option.")
+    label = oauth_login.PROVIDER_LABELS[provider]
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        _oauth_ensure_tables(connection)
+        saved = connection.execute("SELECT * FROM app_oauth_states WHERE state = ? AND provider = ?", (str(state or ""), provider)).fetchone()
+        if saved:
+            connection.execute("DELETE FROM app_oauth_states WHERE state = ?", (str(state or ""),))  # one use only
+    if error:
+        return _oauth_error_redirect(f"{label} sign-in was cancelled." if "cancel" in error.lower() or error == "access_denied" else f"{label} sign-in didn't work ({error[:60]}). Please try again.")
+    if not saved or float(saved["created_at"] or 0) < time_module.time() - _OAUTH_STATE_MINUTES * 60:
+        return _oauth_error_redirect(f"The {label} sign-in expired. Please try again.")
+    try:
+        claims = oauth_login.exchange_code(provider, code, str(request.base_url), saved["code_verifier"])
+        person = oauth_login.check_claims(provider, claims, saved["nonce"])
+    except oauth_login.OAuthError as exc:
+        logger.warning("OAuth sign-in refused. provider=%s reason=%s", provider, exc)
+        return _oauth_error_redirect(str(exc))
+    except Exception:
+        logger.exception("OAuth sign-in failed. provider=%s", provider)
+        return _oauth_error_redirect(f"{label} sign-in didn't work. Please try again.")
+    if provider == "apple" and not person["name"]:
+        person["name"] = oauth_login.apple_user_name(apple_user)
+    next_url = _oauth_safe_next(saved["next_url"])
+    store = _safe_load_store_for_auth("oauth.callback")
+    with _auth_connection() as connection:
+        _oauth_ensure_tables(connection)
+        user_row = connection.execute(
+            "SELECT u.* FROM app_oauth_identities i JOIN app_users u ON u.id = i.user_id WHERE i.provider = ? AND i.subject = ?",
+            (provider, person["subject"]),
+        ).fetchone()
+        how = "identity"
+        if not user_row and person["email_verified"]:
+            # b) an account with this email (one only) -> link it
+            matches = connection.execute("SELECT * FROM app_users WHERE lower(email) = lower(?)", (person["email"],)).fetchall()
+            if len(matches) == 1:
+                user_row = matches[0]
+                how = "email"
+        if user_row:
+            _oauth_link_identity(connection, person, int(user_row["id"]))
+            done = secrets.token_urlsafe(24)
+            connection.execute(
+                "INSERT INTO app_oauth_pending (ticket, kind, provider, subject, email, email_verified, name, user_id, next_url, browser, created_at) VALUES (?, 'login', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (done, provider, person["subject"], person["email"], int(person["email_verified"]), person["name"], int(user_row["id"]), next_url, saved["browser"], time_module.time()),
+            )
+            logger.info("OAuth sign-in matched an account. provider=%s user_id=%s by=%s", provider, user_row["id"], how)
+            query = {"oauth_done": done}
+            if next_url:
+                query["next"] = next_url
+            response = RedirectResponse(url=f"/signin?{urlencode(query)}", status_code=303)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        # c) new person -> registration form, filled in
+        member = _oauth_member_for_email(store, connection, person["email"]) if person["email_verified"] else None
+        ticket = secrets.token_urlsafe(24)
+        connection.execute(
+            "INSERT INTO app_oauth_pending (ticket, kind, provider, subject, email, email_verified, name, member_id, next_url, browser, created_at) VALUES (?, 'register', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (ticket, provider, person["subject"], person["email"], int(person["email_verified"]), person["name"], str((member or {}).get("id") or ""), next_url, saved["browser"], time_module.time()),
+        )
+    logger.info("OAuth sign-in needs registration. provider=%s member_found=%s", provider, bool(member))
+    response = RedirectResponse(url=f"/register?{urlencode({'oauth': ticket})}", status_code=303)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/auth/oauth/{provider}/callback")
+def oauth_callback_get(provider: str, request: Request, code: str = "", state: str = "", error: str = "") -> RedirectResponse:
+    return _oauth_callback(provider, request, code, state, error)
+
+
+@app.post("/auth/oauth/{provider}/callback")
+def oauth_callback_post(
+    provider: str,
+    request: Request,
+    code: str = Form(default=""),
+    state: str = Form(default=""),
+    error: str = Form(default=""),
+    user: str = Form(default=""),
+) -> RedirectResponse:
+    # Apple answers with a form POST (response_mode=form_post); "user" carries the name, the first time only
+    return _oauth_callback(provider, request, code, state, error, user)
+
+
+@app.get("/api/auth/oauth/pending")
+def oauth_pending(request: Request, ticket: str = "") -> dict[str, Any]:
+    pending = _oauth_pending_get(ticket, browser=request.cookies.get(_OAUTH_BROWSER_COOKIE))
+    if not pending:
+        raise HTTPException(status_code=404, detail="Your Google / Apple sign-in expired. Tap Continue with Google or Apple again.")
+    store = _safe_load_store_for_auth("oauth.pending")
+    member = next((item for item in store.get("members", []) or [] if str(item.get("id") or "") == str(pending.get("member_id") or "")), None) if pending.get("member_id") else None
+    club = _primary_club_for_member(store, member) if member else None
+    return {
+        "provider": pending["provider"],
+        "provider_label": oauth_login.PROVIDER_LABELS.get(pending["provider"], pending["provider"]),
+        "email": pending["email"] if pending["email_verified"] else "",
+        "name": pending.get("name") or "",
+        "member": {
+            "id": member.get("id"), "name": member.get("full_name") or member.get("name"), "player_id": member.get("player_id") or "",
+            "club_id": (club or {}).get("id") or "", "club_name": (club or {}).get("name") or "",
+            "city": member.get("city") or "", "country": member.get("country") or "",
+        } if member else None,
+    }
+
+
+class OAuthFinishRequest(BaseModel):
+    code: str
+
+
+@app.post("/api/auth/oauth/finish")
+def oauth_finish(request: OAuthFinishRequest, http_request: Request, response: Response) -> dict[str, Any]:
+    pending = _oauth_pending_get(request.code, kind="login", browser=http_request.cookies.get(_OAUTH_BROWSER_COOKIE))
+    if not pending or not pending.get("user_id"):
+        raise HTTPException(status_code=401, detail="That sign-in link has expired. Please sign in again.")
+    _oauth_pending_delete(request.code)
+    with _auth_connection() as connection:
+        user_row = connection.execute("SELECT * FROM app_users WHERE id = ?", (int(pending["user_id"]),)).fetchone()
+        if not user_row:
+            raise HTTPException(status_code=401, detail="That account no longer exists.")
+        token = secrets.token_urlsafe(24)
+        current_club_id = user_row["primary_club_id"] or ""
+        connection.execute(
+            "INSERT INTO app_auth_sessions (token, user_id, current_club_id, created_at) VALUES (?, ?, ?, ?)",
+            (token, int(user_row["id"]), current_club_id or None, now_iso()),
+        )
+        _touch_auth_session(connection, token, force=True)
+        session_state = _session_snapshot(connection, token) or {"created_at": now_iso(), "last_seen_at": now_iso(), "ended_at": "", "activity_count": 0, "timeout_minutes": SESSION_TIMEOUT_MINUTES, "elapsed_seconds": 0, "idle_seconds": 0, "active": True}
+    logger.info("Login done by %s. method=%s user_id=%s", user_row["display_name"] or "user", pending["provider"], user_row["id"])
+    _audit_event("auth.signin", "user", str(user_row["id"]), actor=user_row, club_id=current_club_id or "", club_name="", details={"method": pending["provider"], "identifier": pending.get("email") or ""}, source="api")
+    _set_auth_cookies(response, token, current_club_id)
+    store = _safe_load_store_for_auth("oauth.finish")
+    return {
+        "token": token,
+        "user": _auth_user_payload(user_row, current_club_id),
+        "clubs": _visible_club_choices_for_user(store, user_row, current_club_id),
+        "visible_clubs": _visible_club_choices_for_user(store, user_row, current_club_id),
+        "my_clubs": _visible_club_choices_for_user(store, user_row, current_club_id, all_for_superadmin=False),
+        "session": session_state,
+        "next": pending.get("next_url") or "",
+    }
+
+
 @app.post("/api/auth/register")
-def register(request: RegisterRequest, response: Response) -> dict[str, Any]:
+def register(request: RegisterRequest, response: Response, http_request: Request) -> dict[str, Any]:
     ensure_auth_schema()
 
     logger.debug("Registration started.")
@@ -10622,6 +10994,22 @@ def register(request: RegisterRequest, response: Response) -> dict[str, Any]:
         # -----------------------------
         # ✅ VALIDATION
         # -----------------------------
+        # Dec 15 2026: after "Continue with Google / Apple" the email comes from the provider (checked there) and no
+        # password is needed - the account signs in with Google / Apple (README "Sign in with Google or Apple")
+        oauth_pending = (
+            _oauth_pending_get(request.oauth_ticket, browser=http_request.cookies.get(_OAUTH_BROWSER_COOKIE))
+            if str(request.oauth_ticket or "").strip() else None
+        )
+        if str(request.oauth_ticket or "").strip() and not oauth_pending:
+            raise HTTPException(status_code=400, detail="Your Google / Apple sign-in expired. Tap Continue with Google or Apple again.")
+        if oauth_pending:
+            if oauth_pending["email"] and oauth_pending["email_verified"]:
+                request.email = oauth_pending["email"]
+            if not request.password.strip():
+                request.password = secrets.token_urlsafe(24)
+            if not str(request.member_id or request.player_id or "").strip() and oauth_pending.get("member_id"):
+                request.member_id = oauth_pending["member_id"]
+
         if not request.mobile.strip() and not request.email.strip():
             raise HTTPException(status_code=400, detail="Register with mobile or email.")
 
@@ -10912,6 +11300,9 @@ def register(request: RegisterRequest, response: Response) -> dict[str, Any]:
                 "SELECT * FROM app_users WHERE id = ?", (user_id,)
             ).fetchone()
 
+            if oauth_pending:
+                _oauth_link_identity(connection, oauth_pending, user_id)
+
         # -----------------------------
         # ✅ RESPONSE
         # -----------------------------
@@ -10945,10 +11336,13 @@ def register(request: RegisterRequest, response: Response) -> dict[str, Any]:
         except Exception:
             logger.exception("Linking played clubs after registration failed")
 
+        if oauth_pending:
+            _oauth_pending_delete(request.oauth_ticket)
         return {
             "token": token,
             "user": _auth_user_payload(user_row, requested_club_id),
             "member": member,
+            "oauth": bool(oauth_pending),
             "clubs": _sorted_club_choices(load_store(), requested_club_id),
         }
 

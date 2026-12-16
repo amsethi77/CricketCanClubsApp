@@ -1,0 +1,109 @@
+/*
+ * Dec 10 2026 (Amit: "We need to align the look and feel just same as how it is in this video - availability,
+ * players stats, rankings"): the shared look of the promo video - white rounded cards, gradient initials avatars,
+ * pill chips, big numbers, segmented tabs and medal leader rows. Used by Rankings, the player page and My
+ * availability. README "Video look".
+ */
+:root {
+  --lk-ink: #0f172a;
+  --lk-muted: #64748b;
+  --lk-line: #eef1f6;
+  --lk-soft: #f3f5fa;
+  --lk-red: #e11d48;
+  --lk-red-2: #be123c;
+  --lk-green: #16a34a;
+  --lk-green-bg: #dcfce7;
+  --lk-green-ink: #166534;
+  --lk-amber: #f59e0b;
+  --lk-amber-bg: #fef3c7;
+  --lk-amber-ink: #92400e;
+  --lk-no-bg: #fee2e2;
+  --lk-no-ink: #991b1b;
+  --lk-card-shadow: 0 4px 14px rgba(15, 23, 42, 0.07);
+}
+
+.lk-card { background: #fff; border-radius: 20px; padding: 16px; box-shadow: var(--lk-card-shadow); border: 1px solid #eef1f6; }
+.lk-dark { background: linear-gradient(150deg, #132552, #0c1a3b); color: #fff; border: 0; }
+.lk-muted { color: var(--lk-muted); font-size: 0.86rem; }
+
+/* initials avatar: gradient rounded square (big) or circle (small) */
+.lk-avatar { display: inline-grid; place-items: center; flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; color: #fff; font-weight: 800; font-size: 0.78rem;
+  background: linear-gradient(135deg, var(--avatar-start, #3b82f6), var(--avatar-end, #8b5cf6)); }
+.lk-avatar-lg { width: 64px; height: 64px; border-radius: 18px; font-size: 1.3rem; }
+
+/* pill chips */
+.lk-chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 11px; border-radius: 999px; font-weight: 700; font-size: 0.78rem; line-height: 1.2; background: #eef2f7; color: #475569; white-space: nowrap; }
+.lk-chip-ok { background: var(--lk-green-bg); color: var(--lk-green-ink); }
+.lk-chip-maybe { background: var(--lk-amber-bg); color: var(--lk-amber-ink); }
+.lk-chip-no { background: var(--lk-no-bg); color: var(--lk-no-ink); }
+.lk-chip-gold { background: #fef3c7; color: #92400e; }
+.lk-chip-blue { background: #e0e7ff; color: #3730a3; }
+.lk-chip-teal { background: #ccfbf1; color: #0f766e; }
+
+/* big numbers row */
+.lk-bigstats { display: grid; grid-template-columns: repeat(var(--lk-cols, 4), minmax(0, 1fr)); gap: 8px; text-align: center; }
+.lk-bigstats strong { display: block; font: 900 1.65rem/1.05 "Inter Display", Inter, Roboto, system-ui, sans-serif; letter-spacing: -0.04em; color: var(--lk-ink); }
+.lk-bigstats span { display: block; margin-top: 3px; color: var(--lk-muted); font-size: 0.76rem; font-weight: 600; }
+
+/* segmented tabs */
+.lk-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: #eef2f7; overflow-x: auto; scrollbar-width: none; }
+.lk-tabs::-webkit-scrollbar { display: none; }
+.lk-tab { flex: 1 0 auto; border: 0; background: transparent; padding: 9px 14px; border-radius: 999px; font-weight: 800; font-size: 0.84rem; color: #475569; cursor: pointer; white-space: nowrap; }
+.lk-tab.is-on { background: linear-gradient(135deg, #f43f5e, #be123c); color: #fff; box-shadow: 0 6px 16px rgba(225, 29, 72, 0.28); }
+.lk-tab .lk-tab-icon { margin-right: 4px; }
+@media (max-width: 480px) { .lk-tab { padding: 8px 10px; font-size: 0.8rem; } .lk-tab .lk-tab-icon { display: none; } }
+.lk-tab:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+
+/* medal leader rows */
+.lk-leaders { display: grid; gap: 10px; }
+.lk-leader { display: flex; align-items: center; gap: 12px; background: #fff; border-radius: 18px; padding: 12px 14px; box-shadow: 0 3px 10px rgba(15, 23, 42, 0.07); border: 1px solid #eef1f6; min-width: 0; }
+.lk-leader.is-me { background: #fdf2f8; border-color: #fbcfe8; }
+.lk-medal { flex: 0 0 30px; text-align: center; font-size: 1.35rem; line-height: 1; }
+.lk-rank { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #eef2f7; color: #334155; font-weight: 800; font-size: 0.8rem; }
+.lk-who { min-width: 0; flex: 1 1 auto; }
+.lk-leaders .lk-who a, .lk-leaders .lk-who b, .lk-who a, .lk-who b { display: block; font-weight: 800; font-size: 1rem; color: var(--lk-ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk-who a:hover { color: #1d4ed8; }
+.lk-who small { display: block; color: var(--lk-muted); font-size: 0.8rem; margin-top: 2px; line-height: 1.35; }
+.lk-leaders { list-style: none; margin: 0; padding: 0; }
+.lk-value { flex: 0 0 auto; text-align: right; font: 900 1.4rem/1 "Inter Display", Inter, Roboto, system-ui, sans-serif; letter-spacing: -0.03em; color: var(--lk-ink); }
+.lk-value small { display: block; margin-top: 3px; font: 600 0.7rem Inter, Roboto, system-ui, sans-serif; letter-spacing: 0; color: #94a3b8; }
+.lk-you { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--lk-red); color: #fff; font-size: 0.68rem; font-weight: 800; vertical-align: middle; }
+.lk-gap { text-align: center; color: #94a3b8; letter-spacing: 3px; }
+.lk-form { display: inline-flex; gap: 3px; vertical-align: middle; margin-left: 4px; }
+.lk-form span { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; font-size: 0.58rem; font-weight: 800; color: #697586; background: #e9edf2; }
+.lk-form span.w { color: #fff; background: #d62839; }
+
+/* availability: team bar + avatar stack */
+.lk-bar { display: flex; height: 10px; border-radius: 9px; background: #eef2f7; overflow: hidden; }
+.lk-bar i { display: block; height: 100%; }
+.lk-bar .in { background: #22c55e; }
+.lk-bar .maybe { background: var(--lk-amber); }
+.lk-bar .out { background: #f87171; }
+.lk-stack { display: flex; align-items: center; padding-left: 8px; }
+.lk-stack .lk-avatar { width: 30px; height: 30px; margin-left: -8px; border: 3px solid #fff; font-size: 0.64rem; }
+.lk-stack .lk-more { background: #f59e0b; }
+
+/* player page (/players/<id>) */
+.pm-profile .pp-look-sub { margin: 6px 0 0; color: var(--lk-muted); font-size: 0.92rem; font-weight: 600; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pm-profile .pp-look-clubs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.pm-profile .pp-look-stats { margin-top: 14px; padding: 16px 10px; }
+.pm-profile .pp-milestones .pp-info-list > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.pm-profile .pp-milestones .pp-info-list dd { text-align: right; font-weight: 700; color: var(--lk-ink); }
+
+/* My availability */
+.availability-card.lk-avail { border-radius: 20px; border: 1px solid #eef1f6; box-shadow: var(--lk-card-shadow); background: #fff; padding: 16px; }
+.lk-avail .lk-avail-title { display: block; font-weight: 800; font-size: 1.05rem; color: var(--lk-ink); }
+.lk-avail .lk-avail-meta { margin: 3px 0 10px; color: var(--lk-muted); font-size: 0.88rem; }
+body #playerFixtures .lk-avail .availability-quick-actions { display: flex !important; flex-wrap: wrap; gap: 6px; }
+body #playerFixtures .lk-avail .availability-slider { padding: 0; background: none; border: 0; box-shadow: none; }
+body #playerFixtures .lk-avail .status-toggle { border-radius: 999px !important; border: 0; min-height: 44px; width: auto; flex: 1 1 auto; padding: 6px 10px; white-space: nowrap; font-weight: 800; font-size: 0.8rem; background: #eef2f7; color: #475569; box-shadow: none; transform: none; }
+body #playerFixtures .lk-avail .status-toggle.available.is-selected { background: var(--lk-green-bg); color: var(--lk-green-ink); box-shadow: inset 0 0 0 2px #86efac; }
+body #playerFixtures .lk-avail .status-toggle.maybe.is-selected { background: var(--lk-amber-bg); color: var(--lk-amber-ink); box-shadow: inset 0 0 0 2px #fcd34d; }
+body #playerFixtures .lk-avail .status-toggle.unavailable.is-selected { background: var(--lk-no-bg); color: var(--lk-no-ink); box-shadow: inset 0 0 0 2px #fca5a5; }
+body #playerFixtures .lk-avail .status-toggle.is-selected::before { content: "✓ "; }
+.lk-avail .lk-team { margin-top: 12px; }
+.lk-avail .lk-team-count { margin-top: 6px; color: var(--lk-muted); font-size: 0.84rem; }
+.lk-avail .lk-team-count b { color: var(--lk-green-ink); }
+.lk-avail .lk-stack { margin-top: 10px; }
+.lk-narrow { display: none; }
+@media (max-width: 420px) { .lk-avail .lk-wide { display: none; } .lk-avail .lk-narrow { display: inline; } }

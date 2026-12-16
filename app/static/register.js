@@ -33,6 +33,11 @@ document.addEventListener("DOMContentLoaded", () => {
   // country, no "find your club" or player profile pickers.
   const params = new URLSearchParams(window.location.search);
   const clubMode = params.get("club") === "new" || params.get("mode") === "club";
+  // Dec 15 2026 (Amit: "Player registration also we should do using Oauth2 - google Apple"): back from Google / Apple
+  // with ?oauth=<ticket> - name and email are filled in, no password is needed, and if the email belongs to a player
+  // already in the app that player is linked (same Player ID, no duplicate). README "Sign in with Google or Apple".
+  const oauthTicket = params.get("oauth") || "";
+  let oauthInfo = null;
   // Nov 28 2026 (Amit: "Player registration and club registration is different"): clubs register on /register-club
   if (clubMode) {
     window.location.replace("/register-club");
@@ -236,7 +241,8 @@ document.addEventListener("DOMContentLoaded", () => {
     country: (document.getElementById("registerCountry")?.value || "").trim(),
     club_name: newClubNameInput?.value.trim() || "",
     club_city: newClubCityInput?.value.trim() || "",
-    club_country: newClubCountryInput?.value.trim() || ""
+    club_country: newClubCountryInput?.value.trim() || "",
+    oauth_ticket: oauthInfo ? oauthTicket : ""
   };
 
     console.log("📤 Registration payload:", payload);
@@ -247,7 +253,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    if (!payload.password) {
+    if (!payload.password && !payload.oauth_ticket) {
       setStatus("❌ Password required", "error");
       return;
     }
@@ -293,6 +299,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
       console.log("✅ Registration response:", data);
 
+      // Signed up with Google / Apple: there is no password to sign in with, so the new session is kept
+      if (data && data.oauth && data.token) {
+        setAuthToken(data.token);
+        setPrimaryClubId(data.user?.current_club_id || data.user?.primary_club_id || payload.primary_club_id || "");
+        window.location.href = "/clubs";
+        return;
+      }
+
       // The server opens a session on register; close it so the person signs in first (and a token from an earlier
       // person on this phone isn't left behind).
       try {
@@ -322,6 +336,52 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  async function setUpOAuth() {
+    if (!oauthTicket) return;
+    const linked = document.getElementById("registerOAuthLinked");
+    const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    try {
+      oauthInfo = await getJson(`/api/auth/oauth/pending?ticket=${encodeURIComponent(oauthTicket)}`);
+    } catch (error) {
+      setStatus(`❌ ${error.message || "Your Google / Apple sign-in expired. Tap the button again."}`, "error");
+      return;
+    }
+    document.querySelectorAll("[data-oauth-buttons]").forEach((slot) => slot.remove());
+    const member = oauthInfo.member;
+    if (displayNameInput && !displayNameInput.value) displayNameInput.value = member?.name || oauthInfo.name || "";
+    if (emailInput && oauthInfo.email) {
+      emailInput.value = oauthInfo.email;
+      emailInput.readOnly = true;
+    }
+    const cityInput = document.getElementById("registerCity");
+    const countryInput = document.getElementById("registerCountry");
+    if (member && cityInput && !cityInput.value) cityInput.value = member.city || "";
+    if (member && countryInput && !countryInput.value) countryInput.value = member.country || "";
+    if (passwordInput) {
+      passwordInput.required = false;
+      const label = passwordInput.closest("label");
+      if (label) label.hidden = true;
+    }
+    if (member) {
+      const playerIdInput = document.getElementById("registerPlayerId");
+      if (playerIdInput && member.player_id) playerIdInput.value = member.player_id;
+      if (memberSelect) memberSelect.value = member.id || "";
+      if (clubSelect && member.club_id) {
+        if (clubSearchInput) clubSearchInput.value = "";
+        renderClubOptions(knownClubs, "");
+        clubSelect.value = member.club_id;
+      }
+    }
+    if (linked) {
+      linked.hidden = false;
+      linked.innerHTML = `<span aria-hidden="true">✅</span><span>Signed in with <b>${esc(oauthInfo.provider_label)}</b>${oauthInfo.email ? ` as <b>${esc(oauthInfo.email)}</b>` : ""}. ${
+        member
+          ? `We found your player profile: <b>${esc(member.name)}</b>${member.player_id ? ` · Player ID ${esc(member.player_id)}` : ""}${member.club_name ? ` · ${esc(member.club_name)}` : ""}. It will be linked to this account.`
+          : "Check your details, pick your club and tap Create account. No password needed."
+      }</span>`;
+    }
+  }
+
   setUpClubMode();
-  loadOptions().then(syncRoleVisibility);
+  loadOptions().then(syncRoleVisibility).then(setUpOAuth);
 });

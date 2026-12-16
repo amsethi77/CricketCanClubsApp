@@ -48,6 +48,49 @@ function setStatus(message, tone = "info") {
   statusBanner.className = `status-banner ${tone}`;
 }
 
+function finishSignin(data) {
+  setAuthToken(data.token);
+  setPrimaryClubId(data.user.current_club_id || data.user.primary_club_id || "");
+  if (data.session) {
+    window.sessionStorage.setItem("cricketClubAppSessionState", JSON.stringify(data.session));
+  }
+  debug("Sign-in completed.", {
+    user: data.user?.display_name || data.user?.full_name || data.user?.mobile || "",
+    clubId: data.user?.current_club_id || data.user?.primary_club_id || "",
+  });
+  // ?next=/some/page brings people back to where they were (same site only).
+  const next = new URLSearchParams(window.location.search).get("next") || data.next || "";
+  // Otherwise: Clubs, so people pick their club first (Amit, Oct 19). README "First page".
+  window.location.href = /^\/(?![\/\\])/.test(next) ? next : "/clubs";
+}
+
+// Dec 15 2026 (Amit: OAuth2 with Google / Apple): back from Google / Apple. ?oauth_done=<one-time code> is swapped
+// for the session here (the token itself is never in the address bar); ?oauth_error says what went wrong.
+(function backFromGoogleOrApple() {
+  const params = new URLSearchParams(window.location.search);
+  const error = params.get("oauth_error");
+  if (error && statusBanner) {
+    statusBanner.hidden = false;
+    statusBanner.className = "status-banner error";
+    statusBanner.textContent = error;
+  }
+  const done = params.get("oauth_done");
+  if (!done) return;
+  try {
+    window.history.replaceState(null, "", `${window.location.pathname}${params.get("next") ? `?next=${encodeURIComponent(params.get("next"))}` : ""}`);
+  } catch (historyError) {
+    /* ignore */
+  }
+  if (statusBanner) {
+    statusBanner.hidden = false;
+    statusBanner.className = "status-banner warning";
+    statusBanner.textContent = "Signing you in…";
+  }
+  postJson("/api/auth/oauth/finish", { code: done })
+    .then(finishSignin)
+    .catch((finishError) => setStatus(finishError.message || "Sign-in didn't work. Please try again.", "error"));
+})();
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   try {
@@ -62,19 +105,7 @@ form.addEventListener("submit", async (event) => {
       password: passwordInput.value,
       player_name: playerNameInput.value.trim(),
     });
-    setAuthToken(data.token);
-    setPrimaryClubId(data.user.current_club_id || data.user.primary_club_id || "");
-    if (data.session) {
-      window.sessionStorage.setItem("cricketClubAppSessionState", JSON.stringify(data.session));
-    }
-    debug("Sign-in completed.", {
-      user: data.user?.display_name || data.user?.full_name || data.user?.mobile || "",
-      clubId: data.user?.current_club_id || data.user?.primary_club_id || "",
-    });
-    // ?next=/some/page brings people back to where they were (same site only).
-    const next = new URLSearchParams(window.location.search).get("next") || "";
-    // Otherwise: Clubs, so people pick their club first (Amit, Oct 19). README "First page".
-    window.location.href = /^\/(?![\/\\])/.test(next) ? next : "/clubs";
+    finishSignin(data);
   } catch (error) {
     debug("Sign-in failed.", { error: error?.message || error });
     // Not found by mobile/email alone: show the player name box so they can add their name and try again.

@@ -215,6 +215,27 @@
       </div>`;
   }
 
+  // Dec 10 2026 (Amit: "align the look and feel just same as how it is in this video - players stats"): under the
+  // name, like the video's profile card - role · Player ID, the clubs as chips (one player, one identity across clubs)
+  // and the big numbers: Runs, Best, Wickets, Matches. Everything below (information, milestones, tables) is unchanged.
+  function lookHero(p, bat, bowl, achievements) {
+    const line = [p.role, p.player_id ? `Player ID ${p.player_id}` : ""].filter(Boolean).map(esc).join(" · ");
+    const captain = (Array.isArray(achievements) ? achievements : []).includes("captain");
+    const clubs = (p.clubs || []).filter(Boolean);
+    const chips = clubs.map((club, at) => `<span class="lk-chip ${["lk-chip-no", "lk-chip-ok", "lk-chip-blue", "lk-chip-teal", "lk-chip-gold"][at % 5]}">🏏 ${esc(club)}</span>`).join("");
+    const big = [
+      [bat.runs, "Runs"],
+      [bat.highest_score, "Best"],
+      [bowl.wickets, "Wickets"],
+      [bat.matches, "Matches"],
+    ];
+    const hasStats = big.some(([value]) => value !== null && value !== undefined && value !== "" && Number(value) !== 0);
+    return `
+      ${line ? `<p class="pp-look-sub">${line}${captain ? ' <span class="lk-chip lk-chip-blue">🧢 Captain</span>' : ""}</p>` : ""}
+      ${chips ? `<div class="pp-look-clubs" aria-label="Clubs">${chips}</div>` : ""}
+      ${hasStats ? `<div class="lk-card pp-look-stats"><div class="lk-bigstats">${big.map(([value, label]) => `<div><strong>${dash(value)}</strong><span>${label}</span></div>`).join("")}</div></div>` : ""}`;
+  }
+
   fetch(`/api/public/players/${encodeURIComponent(key)}`, { headers: { Accept: "application/json" } })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status === 404 ? "Player not found." : "Couldn't load this player."))))
     .then((data) => {
@@ -227,6 +248,7 @@
       document.title = `${p.name || "Player"} · CricketClubApp`;
       head.innerHTML = `
         ${profileIdentity(p, data.achievements)}
+        ${lookHero(p, s, (data.bowling || {}).summary || {}, data.achievements)}
         <p class="pm-info" data-pp-edit></p>`;
       showEditButton(p);
       const bowl = data.bowling || {};

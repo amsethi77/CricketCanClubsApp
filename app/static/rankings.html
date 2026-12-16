@@ -83,8 +83,14 @@
         .public-rankings-page #rankingsClubs table th:nth-child(n+3),
         .public-rankings-page #rankingsClubs table td:nth-child(n+3) { text-align: center; }
       }
+      /* Dec 10 2026 (Amit: same look as the video): Batters / Bowlers / Fielders / Clubs / Captains tabs, one table at a time */
+      .rankings-tabs-panel { position: sticky; top: 0; z-index: 5; padding-top: 6px; padding-bottom: 6px; background: transparent; }
+      .rankings-tabs-panel .lk-tabs { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08); background: #eef2f7; }
+      [data-rank-panel][hidden] { display: none !important; }
+      .rankings-leaders-wrap .rankings-note { margin-top: 10px; }
     </style>
     <link rel="stylesheet" href="/assets/report_type.css?v=20261204nolinks" />
+    <link rel="stylesheet" href="/assets/look.css?v=20261210look" />
   </head>
   <body class="public-rankings-page">
     <main class="fixtures-shell">
@@ -105,12 +111,23 @@
             <article class="summary-card stat-card"><span>🔴 Bowling</span><strong id="rankingsBowlingCount">--</strong></article>
             <article class="summary-card stat-card"><span>🧢 Fielding</span><strong id="rankingsFieldingCount">--</strong></article>
             <article class="summary-card stat-card"><span>Clubs</span><strong id="rankingsClubCount">--</strong></article>
+            <article class="summary-card stat-card"><span>🧢 Captains</span><strong id="rankingsCaptainCount">--</strong></article>
             <article class="summary-card stat-card"><span>Season</span><strong id="rankingsSeason">--</strong></article>
           </div>
         </div>
       </section>
 
-      <section class="panel onboarding-panel fixtures-list-panel">
+      <section class="panel rankings-tabs-panel" aria-label="Choose a ranking">
+        <div class="lk-tabs" role="tablist">
+          <button type="button" class="lk-tab is-on" role="tab" aria-selected="true" data-rank-tab="batters"><span class="lk-tab-icon" aria-hidden="true">🏏</span>Batters</button>
+          <button type="button" class="lk-tab" role="tab" aria-selected="false" data-rank-tab="bowlers"><span class="lk-tab-icon" aria-hidden="true">🎯</span>Bowlers</button>
+          <button type="button" class="lk-tab" role="tab" aria-selected="false" data-rank-tab="fielders"><span class="lk-tab-icon" aria-hidden="true">🧤</span>Fielders</button>
+          <button type="button" class="lk-tab" role="tab" aria-selected="false" data-rank-tab="clubs"><span class="lk-tab-icon" aria-hidden="true">🛡️</span>Clubs</button>
+          <button type="button" class="lk-tab" role="tab" aria-selected="false" data-rank-tab="captains"><span class="lk-tab-icon" aria-hidden="true">🧢</span>Captains</button>
+        </div>
+      </section>
+
+      <section class="panel onboarding-panel fixtures-list-panel" data-rank-panel="batters">
         <div class="stack-card">
           <div class="panel-head compact-head">
             <div>
@@ -122,7 +139,7 @@
         </div>
       </section>
 
-      <section class="panel onboarding-panel fixtures-list-panel">
+      <section class="panel onboarding-panel fixtures-list-panel" data-rank-panel="bowlers" hidden>
         <div class="stack-card">
           <div class="panel-head compact-head">
             <div>
@@ -134,7 +151,7 @@
         </div>
       </section>
 
-      <section class="panel onboarding-panel fixtures-list-panel">
+      <section class="panel onboarding-panel fixtures-list-panel" data-rank-panel="fielders" hidden>
         <div class="stack-card">
           <div class="panel-head compact-head">
             <div>
@@ -146,7 +163,7 @@
         </div>
       </section>
 
-      <section class="panel onboarding-panel fixtures-list-panel">
+      <section class="panel onboarding-panel fixtures-list-panel" data-rank-panel="clubs" hidden>
         <div class="stack-card">
           <div class="panel-head compact-head">
             <div>
@@ -157,9 +174,20 @@
           <div id="rankingsClubs" class="rankings-table-wrap"></div>
         </div>
       </section>
+      <section class="panel onboarding-panel fixtures-list-panel" data-rank-panel="captains" hidden>
+        <div class="stack-card">
+          <div class="panel-head compact-head">
+            <div>
+              <p class="section-kicker">🧢 Captains</p>
+              <h2>Top captains by wins</h2>
+            </div>
+          </div>
+          <div id="rankingsCaptains" class="rankings-table-wrap"></div>
+        </div>
+      </section>
     </main>
     <script src="/assets/public_header.js?v=20261204playerprofile"></script>
     <script src="/assets/share.js?v=20261129a"></script>
-    <script src="/assets/rankings.js?v=20261204rankingsspacing"></script>
+    <script src="/assets/rankings.js?v=20261210look"></script>
   </body>
 </html>

@@ -42,6 +42,35 @@ function setStatus(message, tone = "info") {
   statusBanner.className = `status-banner ${tone}`;
 }
 
+// Dec 10 2026 (Amit: "align the look and feel just same as how it is in this video - availability"): each match card
+// also shows who is in, like the video - a green / amber bar, "11 in · 2 maybe · 1 out" and the first faces.
+const AVATAR_COLORS = [["#2563eb", "#60a5fa"], ["#7c3aed", "#c084fc"], ["#db2777", "#fb7185"], ["#dc2626", "#f97316"], ["#0891b2", "#22d3ee"], ["#059669", "#34d399"], ["#4f46e5", "#818cf8"], ["#c026d3", "#f0abfc"]];
+function escapeHtml(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+function avatarFor(name) {
+  let hash = 0;
+  for (const char of String(name || "player")) hash = ((hash * 31) + char.charCodeAt(0)) >>> 0;
+  const [start, end] = AVATAR_COLORS[hash % AVATAR_COLORS.length];
+  const letters = String(name || "?").trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("") || "?";
+  return `<span class="lk-avatar" style="--avatar-start:${start};--avatar-end:${end}" title="${escapeHtml(name)}">${escapeHtml(letters)}</span>`;
+}
+function teamSummary(fixture) {
+  const names = Object.entries(fixture.availability_statuses || {});
+  const going = names.filter(([, status]) => normalizeStatus(status) === "available").map(([name]) => name);
+  const maybe = names.filter(([, status]) => normalizeStatus(status) === "maybe").length;
+  const out = names.filter(([, status]) => normalizeStatus(status) === "unavailable").length;
+  const total = going.length + maybe + out;
+  if (!total) return "";
+  const pct = (n) => `${Math.round((n / total) * 100)}%`;
+  const faces = going.slice(0, 7).map(avatarFor).join("") + (going.length > 7 ? `<span class="lk-avatar lk-more">+${going.length - 7}</span>` : "");
+  return `<div class="lk-team" aria-label="Team availability">
+    <div class="lk-bar"><i class="in" style="width:${pct(going.length)}"></i><i class="maybe" style="width:${pct(maybe)}"></i><i class="out" style="width:${pct(out)}"></i></div>
+    <div class="lk-team-count"><b>${going.length} in</b> · ${maybe} maybe · ${out} out</div>
+    ${faces ? `<div class="lk-stack">${faces}</div>` : ""}
+  </div>`;
+}
+
 function renderFixtures() {
   if (!payload?.member) {
     fixturesList.innerHTML = `<p class="empty-state">This account is not linked to a player profile yet.</p>`;
@@ -56,9 +85,9 @@ function renderFixtures() {
       const highlighted = selectedFixtureId && String(fixture.id) === String(selectedFixtureId);
       const readOnly = Boolean(fixture.availability_read_only);
       return `
-        <article class="detail-card availability-card ${highlighted ? "active-card" : ""}" data-fixture-availability="${fixture.id}">
-          <strong>${fixture.date_label} vs ${fixture.opponent}</strong>
-          <p>${fixture.details?.venue || "Venue TBD"} · ${fixture.details?.scheduled_time || "Time TBD"}</p>
+        <article class="detail-card availability-card lk-avail ${highlighted ? "active-card" : ""}" data-fixture-availability="${fixture.id}">
+          <strong class="lk-avail-title">${fixture.date_label} · vs ${fixture.opponent}</strong>
+          <p class="lk-avail-meta">${fixture.details?.scheduled_time || "Time TBD"} · ${fixture.details?.venue || "Venue TBD"}</p>
           <small>${fixture.date || "Date TBD"}</small>
           <small class="availability-current-status">Current status: <span class="status-pill ${selectedStatus === "available" ? "yes" : selectedStatus === "maybe" ? "maybe" : selectedStatus === "unavailable" ? "no" : "neutral"}">${statusLabel(selectedStatus)}</span></small>
           ${readOnly ? `<small>${fixture.availability_participated ? "Participation recorded" : "Availability is closed for this match."}</small>` : `<div class="availability-slider" role="group" aria-label="Availability selection">
@@ -66,10 +95,11 @@ function renderFixtures() {
               <div class="availability-quick-actions">
                 <button class="status-toggle available ${selectedStatus === "available" ? "is-selected" : ""}" type="button" data-set-availability="available" aria-pressed="${selectedStatus === "available"}">Available</button>
                 <button class="status-toggle maybe ${selectedStatus === "maybe" ? "is-selected" : ""}" type="button" data-set-availability="maybe" aria-pressed="${selectedStatus === "maybe"}">Maybe</button>
-                <button class="status-toggle unavailable ${selectedStatus === "unavailable" ? "is-selected" : ""}" type="button" data-set-availability="unavailable" aria-pressed="${selectedStatus === "unavailable"}">Not available</button>
+                <button class="status-toggle unavailable ${selectedStatus === "unavailable" ? "is-selected" : ""}" type="button" data-set-availability="unavailable" aria-pressed="${selectedStatus === "unavailable"}" aria-label="Not available"><span class="lk-wide">Not available</span><span class="lk-narrow" aria-hidden="true">No</span></button>
               </div>
             </form>
           </div>`}
+          ${teamSummary(fixture)}
           ${fixture.scorecard_url ? `<a class="secondary-button availability-scorecard" href="${fixture.scorecard_url}">📋 View scorecard</a>` : ""}
         </article>
       `;

@@ -7,6 +7,8 @@
   const bowlingCountEl = document.getElementById("rankingsBowlingCount");
   const fieldingCountEl = document.getElementById("rankingsFieldingCount");
   const clubCountEl = document.getElementById("rankingsClubCount");
+  const captainsEl = document.getElementById("rankingsCaptains");
+  const captainCountEl = document.getElementById("rankingsCaptainCount");
 
   function escapeHtml(value) {
     return String(value ?? "")
@@ -90,6 +92,77 @@
       ${me && me.rank === null ? `<p class="rankings-note">${me.qualified === false ? `Play ${escapeHtml(me.minimum_matches || 3)} matches to qualify.` : `You are not ranked yet this season - ${caption.includes("owling") ? "take a wicket" : "score a run"} to get on the table.`}</p>` : ""}`;
   }
 
+  // Dec 10 2026 (Amit: "align the look and feel just same as how it is in this video"): every ranking is a list of
+  // cards - medal (top 3) or rank, initials avatar, name + club, the big number on the right - and the page shows one
+  // ranking at a time behind Batters / Bowlers / Fielders / Clubs / Captains tabs. Same rows, "You" and notes as the
+  // tables (renderTable above is kept for reference; README "Video look").
+  const MEDALS = { 1: "🥇", 2: "🥈", 3: "🥉" };
+  const AVATAR_COLORS = [["#2563eb", "#60a5fa"], ["#7c3aed", "#c084fc"], ["#db2777", "#fb7185"], ["#dc2626", "#f97316"], ["#0891b2", "#22d3ee"], ["#059669", "#34d399"], ["#4f46e5", "#818cf8"], ["#c026d3", "#f0abfc"]];
+  function avatarStyle(name) {
+    let hash = 0;
+    for (const char of String(name || "player")) hash = ((hash * 31) + char.charCodeAt(0)) >>> 0;
+    const [start, end] = AVATAR_COLORS[hash % AVATAR_COLORS.length];
+    return `--avatar-start:${start};--avatar-end:${end}`;
+  }
+
+  function renderLeaders(container, caption, rows, view, me = null, achievement = "", captainMemberIds = []) {
+    if (!container) return;
+    if (!rows.length && !me) {
+      container.classList.remove("rankings-table-wrap");
+      container.innerHTML = `<div class="live-empty">No ${escapeHtml(caption.toLowerCase())} yet.</div>`;
+      return;
+    }
+    const card = (row, index) => {
+      const rank = row.rank === null ? null : (row.rank ?? index + 1);
+      const name = view.name(row);
+      const badge = rank && MEDALS[rank] ? `<span class="lk-medal" aria-label="Rank ${rank}">${MEDALS[rank]}</span>` : `<span class="lk-medal"><span class="lk-rank">${rank === null ? "-" : escapeHtml(rank)}</span></span>`;
+      const extra = [
+        rank === 1 && achievement ? `<span title="Top ${escapeHtml(achievement)}" aria-label="Top ${escapeHtml(achievement)}">🏆</span>` : "",
+        captainMemberIds.includes(String(row.member_id || "")) ? `<span title="Captain" aria-label="Captain">🧢</span>` : "",
+      ].join("");
+      const link = row.member_id && view.link !== false
+        ? `<a href="/players/${encodeURIComponent(row.member_id)}">${escapeHtml(name)} ${extra}${row.is_me ? '<span class="lk-you">You</span>' : ""}</a>`
+        : `<b>${escapeHtml(name)} ${extra}${row.is_me ? '<span class="lk-you">You</span>' : ""}</b>`;
+      const [value, unit] = view.value(row);
+      return `<li class="lk-leader${row.is_me ? " is-me" : ""}">${badge}<span class="lk-avatar" style="${avatarStyle(name)}" aria-hidden="true">${escapeHtml(view.initials ? view.initials(row) : initials(name))}</span><div class="lk-who">${link}<small>${view.sub(row)}</small></div><div class="lk-value">${escapeHtml(value)}<small>${escapeHtml(unit)}</small></div></li>`;
+    };
+    container.classList.remove("rankings-table-wrap");
+    container.classList.add("rankings-leaders-wrap");
+    container.innerHTML = `
+      <ol class="lk-leaders" aria-label="${escapeHtml(caption)}">${rows.map(card).join("")}${me ? `<li class="lk-gap" aria-hidden="true">• • •</li>${card(me, rows.length)}` : ""}</ol>
+      ${me && me.rank === null ? `<p class="rankings-note">${me.qualified === false ? `Play ${escapeHtml(me.minimum_matches || 3)} matches to qualify.` : `You are not ranked yet this season - ${caption.includes("owling") ? "take a wicket" : "score a run"} to get on the table.`}</p>` : ""}`;
+  }
+
+  const sub = (...parts) => parts.filter(Boolean).map(escapeHtml).join(" · ");
+  const plural = (n, word) => `${formatNumber(n)} ${Number(n) === 1 ? word : word === "match" ? "matches" : `${word}s`}`;
+
+  // tabs: one ranking at a time; #bowlers etc. opens that tab (shareable)
+  const TAB_NAMES = ["batters", "bowlers", "fielders", "clubs", "captains"];
+  function showTab(name, focus = false) {
+    const tab = TAB_NAMES.includes(name) ? name : "batters";
+    document.querySelectorAll("[data-rank-tab]").forEach((button) => {
+      const on = button.dataset.rankTab === tab;
+      button.classList.toggle("is-on", on);
+      button.setAttribute("aria-selected", on ? "true" : "false");
+      if (on && focus) button.scrollIntoView({ block: "nearest", inline: "center" });
+    });
+    document.querySelectorAll("[data-rank-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.rankPanel !== tab;
+    });
+  }
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-rank-tab]");
+    if (!button) return;
+    showTab(button.dataset.rankTab, true);
+    try {
+      history.replaceState(null, "", `${location.pathname}${location.search}${button.dataset.rankTab === "batters" ? "" : `#${button.dataset.rankTab}`}`);
+    } catch (error) {
+      /* ignore */
+    }
+  });
+  showTab(String(location.hash || "").replace("#", ""));
+  window.addEventListener("hashchange", () => showTab(String(location.hash || "").replace("#", ""), true));
+
   // Nov 14 2026 (Amit): top 10 batters and bowlers of all clubs for the latest season (it starts again with the
   // first match of the new year); a signed-in player also sees his own rank (11 rows when he is outside the top 10).
   async function loadRankings() {
@@ -137,38 +210,43 @@
       if (bowlingCountEl) bowlingCountEl.textContent = `${bowling.length + (data.bowling?.me ? 1 : 0)} shown`;
       if (fieldingCountEl) fieldingCountEl.textContent = `${fielding.length + (data.fielding?.me ? 1 : 0)} shown`;
       if (clubCountEl) clubCountEl.textContent = `${clubs.length} shown`;
-      renderTable(battingEl, `Batting leaders ${season}`, batting, [
-        { label: "Player", value: (row) => row.player_name || "Player", avatar: true },
-        { label: "Runs", value: (row) => formatNumber(row.runs), numeric: true, sparkline: (row) => row.trend },
-        { label: "Average", short: "Avg", value: (row) => formatNumber(row.batting_average, 1), numeric: true },
-        { label: "Matches", short: "Mat", value: (row) => formatNumber(row.matches), numeric: true },
-      ], data.batting?.me || null, "Batter", captainMemberIds);
-      renderTable(bowlingEl, `Bowling leaders ${season}`, bowling, [
-        { label: "Player", value: (row) => row.player_name || "Player", avatar: true },
-        { label: "Wickets", short: "Wkts", value: (row) => formatNumber(row.wickets), numeric: true, sparkline: (row) => row.trend },
-        { label: "Wickets / match", short: "W/M", value: (row) => formatNumber(row.wickets_per_match, 1), numeric: true },
-        { label: "Matches", short: "Mat", value: (row) => formatNumber(row.matches), numeric: true },
-      ], data.bowling?.me || null, "Bowler", captainMemberIds);
-      renderTable(fieldingEl, `Fielding leaders ${season}`, fielding, [
-        { label: "Player", value: (row) => row.player_name || "Player", avatar: true },
-        { label: "Catches", short: "C", value: (row) => formatNumber(row.catches), numeric: true },
-        { label: "Matches", short: "Mat", value: (row) => formatNumber(row.matches), numeric: true },
-      ], data.fielding?.me || null, "Fielder", captainMemberIds);
-      renderTable(clubsEl, "Club standings", clubs, [
-        { label: "Club", value: (row) => row.short_name || clubCode(row.club_name) || "Club" },
-        { label: "Won", short: "W", value: (row) => formatNumber(row.matches_won), numeric: true },
-        { label: "Lost", short: "L", value: (row) => formatNumber(row.matches_lost || 0), numeric: true },
-        { label: "No result", short: "NR", value: (row) => formatNumber(row.matches_nr || 0), numeric: true },
-        { label: "Played", short: "P", value: (row) => formatNumber(row.matches_played), numeric: true },
-        { label: "Last 5", short: "Form", value: (row) => Array.isArray(row.recent_form) ? row.recent_form.slice(0, 5) : [], form: true },
+      const captainRows = data.captains?.top || [];
+      if (captainCountEl) captainCountEl.textContent = `${captainRows.length} shown`;
+      renderLeaders(battingEl, `Batting leaders ${season}`, batting, {
+        name: (row) => row.player_name || "Player",
+        sub: (row) => sub(row.club, `Avg ${formatNumber(row.batting_average, 1)}`, plural(row.matches, "match")) + (Array.isArray(row.trend) && row.trend.length ? sparkline(row.trend, "Runs") : ""),
+        value: (row) => [formatNumber(row.runs), "runs"],
+      }, data.batting?.me || null, "Batter", captainMemberIds);
+      renderLeaders(bowlingEl, `Bowling leaders ${season}`, bowling, {
+        name: (row) => row.player_name || "Player",
+        sub: (row) => sub(row.club, `${formatNumber(row.wickets_per_match, 1)} per match`, plural(row.matches, "match")) + (Array.isArray(row.trend) && row.trend.length ? sparkline(row.trend, "Wickets") : ""),
+        value: (row) => [formatNumber(row.wickets), "wickets"],
+      }, data.bowling?.me || null, "Bowler", captainMemberIds);
+      renderLeaders(fieldingEl, `Fielding leaders ${season}`, fielding, {
+        name: (row) => row.player_name || "Player",
+        sub: (row) => sub(row.club, plural(row.matches, "match")),
+        value: (row) => [formatNumber(row.catches), "catches"],
+      }, data.fielding?.me || null, "Fielder", captainMemberIds);
+      renderLeaders(clubsEl, "Club standings", clubs, {
+        name: (row) => row.club_name || row.short_name || "Club",
+        initials: (row) => row.short_name || clubCode(row.club_name),
+        link: false,
         // Nov 11 2026: no decided game yet (only one innings uploaded) -> "-" instead of a misleading 0%
-        { label: "Win rate", short: "Win %", value: (row) => (Number(row.matches_won || 0) + Number(row.matches_lost || 0) ? `${formatNumber(Number(row.win_rate || 0) * 100)}%` : "-"), numeric: true },
-      ]);
+        sub: (row) => `${sub(`${formatNumber(row.matches_played)} played`, `${formatNumber(row.matches_won)} won`, `${formatNumber(row.matches_lost || 0)} lost`, Number(row.matches_nr || 0) ? `${formatNumber(row.matches_nr)} NR` : "")}${Array.isArray(row.recent_form) && row.recent_form.length ? ` <span class="lk-form" aria-label="Last 5: ${escapeHtml(row.recent_form.slice(0, 5).join(", "))}">${row.recent_form.slice(0, 5).map((result) => `<span class="${result === "W" ? "w" : ""}">${escapeHtml(result)}</span>`).join("")}</span>` : ""}`,
+        value: (row) => [Number(row.matches_won || 0) + Number(row.matches_lost || 0) ? `${formatNumber(Number(row.win_rate || 0) * 100)}%` : "-", "win rate"],
+      });
+      renderLeaders(captainsEl, `Captains ${season}`, captainRows, {
+        name: (row) => row.player_name || "Player",
+        sub: (row) => sub(row.club, `${plural(row.played, "match")} as captain`, `${formatNumber(Math.round(Number(row.win_rate || 0) * 100))}% won`),
+        value: (row) => [formatNumber(row.won), Number(row.won) === 1 ? "win" : "wins"],
+      });
     } catch (error) {
       console.error("[Rankings]", error);
       if (battingEl) battingEl.innerHTML = `<div class="live-empty">Rankings could not be loaded right now.</div>`;
       if (bowlingEl) bowlingEl.innerHTML = `<div class="live-empty">Rankings could not be loaded right now.</div>`;
       if (clubsEl) clubsEl.innerHTML = `<div class="live-empty">Rankings could not be loaded right now.</div>`;
+      if (fieldingEl) fieldingEl.innerHTML = `<div class="live-empty">Rankings could not be loaded right now.</div>`;
+      if (captainsEl) captainsEl.innerHTML = `<div class="live-empty">Rankings could not be loaded right now.</div>`;
     }
   }
 
