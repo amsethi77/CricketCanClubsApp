@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="/assets/tailwind.css?v=20261030f" />
     <link rel="stylesheet" href="/assets/styles.css?v=20261202namescaptains" />
     <link rel="stylesheet" href="/assets/live.css?v=20261030m" />
-    <link rel="stylesheet" href="/assets/signin.css?v=20261215oauth" />
+    <link rel="stylesheet" href="/assets/signin.css?v=20261221off" />
     <link rel="stylesheet" href="/assets/sports-system.css?v=20261030m" />
     <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
   </head>
@@ -29,8 +29,8 @@
                             <h1 class="signin-title">Sign in</h1>
               <p class="lede">Use the mobile number or email your club has for you.</p>
               <div id="signinStatus" class="status-banner" hidden></div>
-              <!-- Dec 15 2026 (Amit: OAuth2 with Google / Apple): filled by oauth_buttons.js when switched on -->
-              <div data-oauth-buttons data-oauth-verb="Continue" hidden></div>
+              <!-- Dec 15 2026 (Amit: OAuth2 with Google / Apple): filled by oauth_buttons.js; greyed out until the keys are set -->
+              <div data-oauth-buttons data-oauth-verb="Continue"></div>
               <form id="signinForm" class="form-grid si-form" method="post" action="/signin/quick">
                 <label class="si-field" for="signinIdentifier">
                   <span class="si-label">Mobile or email</span>
@@ -92,7 +92,7 @@
     </script>
     <script src="/assets/public_header.js?v=20261204playerprofile"></script>
     <script src="/assets/multipage.js?v=20261204playerprofile"></script>
-    <script src="/assets/oauth_buttons.js?v=20261215oauth"></script>
+    <script src="/assets/oauth_buttons.js?v=20261221off"></script>
     <script src="/assets/signin.js?v=20261215oauth"></script>
   </body>
 </html>

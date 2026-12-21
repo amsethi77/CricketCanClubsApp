@@ -10815,8 +10815,10 @@ def _oauth_error_redirect(message: str) -> RedirectResponse:
 
 @app.get("/api/auth/oauth/providers")
 def oauth_providers() -> dict[str, Any]:
+    # Dec 21 2026 (Amit: "They should be disabled if keys not added but visible on these pages"): every provider is
+    # listed; "enabled" says whether its keys are set (the page shows the button greyed out when not)
     enabled = oauth_login.enabled_providers()
-    return {"providers": [{"id": key, "label": oauth_login.PROVIDER_LABELS[key]} for key in oauth_login.PROVIDERS if enabled.get(key)]}
+    return {"providers": [{"id": key, "label": oauth_login.PROVIDER_LABELS[key], "enabled": bool(enabled.get(key))} for key in oauth_login.PROVIDERS]}
 
 
 @app.get("/auth/oauth/{provider}/start")

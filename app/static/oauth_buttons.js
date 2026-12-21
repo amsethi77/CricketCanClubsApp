@@ -1,7 +1,8 @@
 /*
  * "Continue with Google" / "Continue with Apple" on Sign in and Register (Dec 15 2026, Amit: "Player registration also
- * we should do using Oauth2 - google Apple or third party credentials"). A button shows only when its provider is set
- * up on the server (GET /api/auth/oauth/providers). README "Sign in with Google or Apple".
+ * we should do using Oauth2 - google Apple or third party credentials"). The buttons are always on the page; one whose
+ * provider has no keys on the server yet is greyed out and can't be tapped (Dec 21 2026, Amit: "They should be disabled
+ * if keys not added but visible on these pages"). GET /api/auth/oauth/providers. README "Sign in with Google or Apple".
  */
 (() => {
   const ICONS = {
@@ -19,22 +20,27 @@
   async function render() {
     const slots = document.querySelectorAll("[data-oauth-buttons]");
     if (!slots.length) return;
-    let providers = [];
+    // Google and Apple, off until the server says otherwise (so they show even if the check fails)
+    let providers = [{ id: "google", label: "Google", enabled: false }, { id: "apple", label: "Apple", enabled: false }];
     try {
       const response = await fetch("/api/auth/oauth/providers", { headers: { Accept: "application/json" } });
-      if (response.ok) providers = (await response.json()).providers || [];
-    } catch (error) {
-      providers = [];
-    }
-    slots.forEach((slot) => {
-      if (!providers.length) {
-        slot.hidden = true;
-        return;
+      if (response.ok) {
+        const listed = (await response.json()).providers || [];
+        if (listed.length) providers = listed.map((p) => ({ ...p, enabled: p.enabled !== false }));
       }
+    } catch (error) {
+      /* keep them shown, switched off */
+    }
+    const off = providers.filter((p) => !p.enabled).map((p) => p.label);
+    slots.forEach((slot) => {
       const verb = slot.dataset.oauthVerb || "Continue";
       slot.innerHTML = `<div class="oauth-buttons">${providers
-        .map((p) => `<a class="oauth-btn oauth-${p.id}" href="/auth/oauth/${encodeURIComponent(p.id)}/start${nextParam()}" rel="nofollow">${ICONS[p.id] || ""}<span>${verb} with ${p.label}</span></a>`)
-        .join("")}</div><div class="si-divider oauth-or"><span>or</span></div>`;
+        .map((p) =>
+          p.enabled
+            ? `<a class="oauth-btn oauth-${p.id}" href="/auth/oauth/${encodeURIComponent(p.id)}/start${nextParam()}" rel="nofollow">${ICONS[p.id] || ""}<span>${verb} with ${p.label}</span></a>`
+            : `<button type="button" class="oauth-btn oauth-${p.id} is-off" disabled aria-disabled="true" title="${p.label} sign-in is coming soon">${ICONS[p.id] || ""}<span>${verb} with ${p.label}</span></button>`
+        )
+        .join("")}</div>${off.length ? `<p class="oauth-soon">${off.join(" and ")} sign-in coming soon.</p>` : ""}<div class="si-divider oauth-or"><span>or</span></div>`;
       slot.hidden = false;
     });
   }
