@@ -42,7 +42,9 @@ APPLE_AUTHORIZE_URL = "https://appleid.apple.com/auth/authorize"
 APPLE_TOKEN_URL = "https://appleid.apple.com/auth/token"
 APPLE_ISSUER = "https://appleid.apple.com"
 
-PROVIDERS = ("google", "apple")
+# Dec 21 2026 (Amit: no Apple for now): only Google is offered. The Apple code below stays ready - add "apple" back
+# here (and set the APPLE_* settings) to switch it on again.
+PROVIDERS = ("google",)
 PROVIDER_LABELS = {"google": "Google", "apple": "Apple"}
 
 

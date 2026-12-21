@@ -1974,6 +1974,8 @@ Dec 10 2026 (Amit, after the promo video: "We need to align the look and feel ju
 
 ## Sign in with Google or Apple
 
+**Dec 21 2026 (Amit): no Apple for now - only "Continue with Google" is shown.** The Apple code stays in `app/oauth_login.py`, ready: add `"apple"` back to `PROVIDERS` there and set the `APPLE_*` settings to switch it on (the Apple parts below apply then). Until then `/auth/oauth/apple/*` answers "That sign-in option isn't switched on yet."
+
 Dec 15 2026 (Amit: "Player registration also we should do using Oauth2 - google Apple or third party credentials"; Dhruvika: Google + Apple, and an email that already belongs to a player links to that player). Sign in and Register show **Continue with Google** and **Continue with Apple** (Register: "Sign up with ..."). Both buttons are always on the two pages (Dec 21 2026, Amit: "They should be disabled if keys not added but visible on these pages"): a provider whose keys are not set on the server is greyed out, can't be tapped, and the line under the buttons says "Google and Apple sign-in coming soon." (or just the one still off). `GET /api/auth/oauth/providers` lists both with `enabled: true/false`. Mobile / email + password sign-in and registration work exactly as before.
 
 **What happens**
@@ -2004,6 +2006,7 @@ Automated: `tests/test_oauth_login.py`; end-to-end with faked providers: `oauthf
 
 ## Change log
 
+- 2026-12-21: **No Apple for now** (Amit). Only Continue with Google / Sign up with Google is shown (greyed out with "Google sign-in coming soon." until the Google keys are set). Apple code kept, switched off in `oauth_login.PROVIDERS`.
 - 2026-12-21: **Google / Apple buttons always visible** (Amit: "I don't see any of these fields on either registration or sign pages. They should be disabled if keys not added but visible"). Greyed out with "... sign-in coming soon." until that provider's keys are set; `/api/auth/oauth/providers` returns `enabled` per provider. QA F126 updated.
 - 2026-12-15: **Sign in / register with Google or Apple** (Amit: "Player registration also we should do using Oauth2 - google Apple or third party credentials"). Continue with Google / Apple on Sign in and Register (shown only when the keys are set); returning accounts sign straight in; a verified email that matches an account links it; new people get the register form filled in with no password, and a player whose email is saved is linked (same Player ID). `app/oauth_login.py`, `oauth_buttons.js`, `/auth/oauth/*`, `/api/auth/oauth/*`; `cryptography` added to requirements. README "Sign in with Google or Apple"; QA F124-F126.
 - 2026-12-10: **Video look for rankings, player page and availability** (Amit: "We need to align the look and feel just same as how it is in this video - Availability, players stats, rankings etc."). Rankings: Batters / Bowlers / Fielders / Clubs / Captains tabs with medal card rows, club under each name, new Captains table (picked captains only; wins this season). Player page: role · Player ID, club chips, big Runs / Best / Wickets / Matches. My availability: pill Available / Maybe / No buttons, team in / maybe / out bar with faces. `look.css`; README "Video look"; QA F121-F123.

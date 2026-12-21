@@ -20,8 +20,9 @@
   async function render() {
     const slots = document.querySelectorAll("[data-oauth-buttons]");
     if (!slots.length) return;
-    // Google and Apple, off until the server says otherwise (so they show even if the check fails)
-    let providers = [{ id: "google", label: "Google", enabled: false }, { id: "apple", label: "Apple", enabled: false }];
+    // Google, off until the server says otherwise (so it shows even if the check fails). Dec 21 2026 (Amit): no
+    // Apple for now - the server lists only the providers it offers.
+    let providers = [{ id: "google", label: "Google", enabled: false }];
     try {
       const response = await fetch("/api/auth/oauth/providers", { headers: { Accept: "application/json" } });
       if (response.ok) {

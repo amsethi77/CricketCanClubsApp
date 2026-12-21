@@ -29,7 +29,7 @@
                             <h1 class="signin-title">Sign in</h1>
               <p class="lede">Use the mobile number or email your club has for you.</p>
               <div id="signinStatus" class="status-banner" hidden></div>
-              <!-- Dec 15 2026 (Amit: OAuth2 with Google / Apple): filled by oauth_buttons.js; greyed out until the keys are set -->
+              <!-- Dec 15 2026 (Amit: OAuth2): Continue with Google, filled by oauth_buttons.js; greyed out until the keys are set (no Apple for now, Dec 21) -->
               <div data-oauth-buttons data-oauth-verb="Continue"></div>
               <form id="signinForm" class="form-grid si-form" method="post" action="/signin/quick">
                 <label class="si-field" for="signinIdentifier">
@@ -92,7 +92,7 @@
     </script>
     <script src="/assets/public_header.js?v=20261204playerprofile"></script>
     <script src="/assets/multipage.js?v=20261204playerprofile"></script>
-    <script src="/assets/oauth_buttons.js?v=20261221off"></script>
+    <script src="/assets/oauth_buttons.js?v=20261221google"></script>
     <script src="/assets/signin.js?v=20261215oauth"></script>
   </body>
 </html>
