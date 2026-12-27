@@ -36,6 +36,68 @@
     html[data-theme="dark"] .cc-ad-dashboard-copy p,
     html[data-theme="dark"] .cc-ad-dashboard-details { color:#cbd5e1; }
     @media (max-width:900px) { .cc-ad-dashboard-card { grid-template-columns:34% 46% 20%; } .cc-ad-dashboard-copy { padding:10px 14px; } .cc-ad-dashboard-cta { max-width:150px; } }
+    /* Dec 21 2026 (Amit: "We have to improve the Ad's look and feel on dashboard, live score and player profile pages";
+       then "improve it more"): the ad card in the app's look - the picture whole on a soft blurred copy of itself (no
+       white bars), the name and place written on the picture, a "Sponsored" tag, the offer and Call / website buttons
+       under it; several ads fade from one to the next with dots, a thin timer line and a swipe. README "Ads look". */
+    .cc-adx { position:relative; display:grid; grid-template-columns:minmax(0,1fr); overflow:hidden; border-radius:22px; background:#fff; border:1px solid #e8edf5; box-shadow:0 10px 28px rgba(15,23,42,.10); color:#0f172a; animation:ccAdIn .5s ease; transition:transform .2s ease, box-shadow .2s ease; touch-action:pan-y; }
+    @keyframes ccAdIn { from { opacity:0; transform:translateY(6px) scale(.99); } to { opacity:1; transform:none; } }
+    .cc-adx-media { position:relative; display:block; height:180px; overflow:hidden; background:#0f172a; text-decoration:none; color:#fff; }
+    .cc-adx-bg { position:absolute; inset:-30px; background-size:cover; background-position:center; filter:blur(26px) saturate(1.35) brightness(.8); transform:scale(1.12); }
+    .cc-adx-media img { position:relative; display:block; width:100%; height:100%; object-fit:contain; transition:transform .6s ease; }
+    .cc-adx:hover .cc-adx-media img { transform:scale(1.03); }
+    .cc-adx-shade { position:absolute; left:0; right:0; bottom:0; height:62%; background:linear-gradient(180deg,rgba(15,23,42,0) 0%,rgba(15,23,42,.55) 45%,rgba(15,23,42,.88) 100%); pointer-events:none; }
+    .cc-adx-over { position:absolute; left:14px; right:14px; bottom:12px; display:grid; gap:5px; pointer-events:none; }
+    .cc-adx-over b { font-size:1.18rem; font-weight:900; line-height:1.15; letter-spacing:-.01em; color:#fff; text-shadow:0 2px 10px rgba(0,0,0,.45); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .cc-adx-place { justify-self:start; display:inline-flex; align-items:center; gap:4px; max-width:100%; padding:3px 10px; border-radius:999px; background:rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.28); color:#fff; font-size:.72rem; font-weight:700; backdrop-filter:blur(6px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .cc-adx-noimg { position:absolute; inset:0; background:radial-gradient(120% 120% at 100% 0%,#e11d48 0%,transparent 55%),linear-gradient(135deg,#132552,#0c1a3b); }
+    .cc-adx-noimg::after { content:"📣"; position:absolute; right:16px; top:38px; font-size:2.4rem; opacity:.9; }
+    .cc-adx-media.is-text { height:128px; }
+    .cc-adx-tag { position:absolute; left:12px; top:12px; display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px; background:rgba(255,255,255,.92); color:#0f172a; font-size:.62rem; font-weight:900; letter-spacing:.1em; text-transform:uppercase; box-shadow:0 4px 12px rgba(0,0,0,.18); }
+    .cc-adx-tag::before { content:""; width:6px; height:6px; border-radius:50%; background:#e11d48; }
+    .cc-adx-body { display:flex; flex-direction:column; align-items:stretch; gap:12px; padding:12px 14px 16px; min-width:0; }
+    .cc-adx-text { min-width:0; flex:1 1 auto; }
+    .cc-adx-text b { display:block; margin-bottom:3px; font-size:1.12rem; font-weight:900; line-height:1.2; color:#0f172a; }
+    .cc-adx-text b.is-dup { display:none; }
+    .cc-adx-text p { margin:0; color:#334155; font-size:.9rem; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .cc-adx-text small { display:block; margin-top:4px; color:#64748b; font-size:.76rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .cc-adx-actions { display:flex; gap:8px; }
+    .cc-adx-actions .cc-adx-btn { flex:1 1 0; }
+    .cc-adx-btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px; padding:8px 16px; border-radius:999px; font-weight:800; font-size:.88rem; text-decoration:none; white-space:nowrap; transition:transform .15s ease, box-shadow .15s ease; }
+    .cc-adx-btn svg { width:17px; height:17px; flex:0 0 auto; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+    .cc-adx-btn.is-web { background:linear-gradient(135deg,#f43f5e,#be123c); color:#fff; box-shadow:0 8px 18px rgba(225,29,72,.28); }
+    .cc-adx-btn.is-phone { background:#ecfdf5; color:#047857; box-shadow:inset 0 0 0 1.5px #a7f3d0; }
+    .cc-adx-btn:hover { transform:translateY(-1px); }
+    .cc-adx-btn:focus-visible, .cc-adx-media:focus-visible { outline:3px solid #1d4ed8; outline-offset:2px; }
+    .cc-adx-dots { position:absolute; right:12px; top:14px; display:flex; gap:5px; z-index:2; }
+    .cc-adx-dots button { width:8px; height:8px; min-height:0; padding:0; border:0; border-radius:50%; background:rgba(255,255,255,.55); box-shadow:0 1px 4px rgba(0,0,0,.3); cursor:pointer; transition:width .25s ease; }
+    .cc-adx-dots button.is-on { width:20px; border-radius:6px; background:#fff; }
+    .cc-adx-timer { position:absolute; left:0; bottom:0; height:3px; width:100%; transform-origin:left; background:linear-gradient(90deg,#f43f5e,#fb7185); animation:ccAdTimer var(--cc-ad-ms,15000ms) linear forwards; }
+    .cc-adx:hover .cc-adx-timer, .cc-adx:focus-within .cc-adx-timer { animation-play-state:paused; }
+    @keyframes ccAdTimer { from { transform:scaleX(0); } to { transform:scaleX(1); } }
+    .cc-adx-empty { display:flex; align-items:center; gap:14px; padding:14px 16px; border-radius:20px; border:1.5px dashed #cbd5e1; background:linear-gradient(135deg,#f8fafc,#fff); color:#475569; }
+    .cc-adx-empty span:first-child { display:grid; place-items:center; width:42px; height:42px; border-radius:14px; background:#fff1f2; font-size:1.3rem; }
+    .cc-adx-empty small { display:block; color:#94a3b8; font-size:.64rem; font-weight:800; letter-spacing:.1em; text-transform:uppercase; }
+    .cc-adx-empty strong { display:block; color:#334155; font-size:.92rem; }
+    @media (min-width:720px) {
+      .cc-adx { grid-template-columns:minmax(240px,40%) minmax(0,1fr); }
+      .cc-adx:hover { transform:translateY(-2px); box-shadow:0 16px 36px rgba(15,23,42,.14); }
+      .cc-adx-media, .cc-adx-media.is-text { height:190px; }
+      .cc-adx-shade, .cc-adx-over { display:none; }
+      .cc-adx-body { flex-direction:row; align-items:center; padding:18px 22px; gap:18px; }
+      .cc-adx-text b, .cc-adx-text b.is-dup { display:block; font-size:1.25rem; }
+      .cc-adx-text p { margin-top:4px; font-size:.95rem; }
+      .cc-adx-actions { flex:0 0 auto; flex-direction:column; }
+      .cc-adx-actions .cc-adx-btn { flex:0 0 auto; min-width:150px; }
+      .cc-adx-dots { right:auto; left:calc(40% - 70px); top:auto; bottom:14px; }
+      .cc-adx-noimg::after { top:auto; bottom:18px; right:20px; font-size:3rem; }
+    }
+    html[data-theme="dark"] .cc-adx { background:#172033; border-color:#334155; color:#e5edf7; }
+    html[data-theme="dark"] .cc-adx-text b { color:#f8fafc; }
+    html[data-theme="dark"] .cc-adx-text p, html[data-theme="dark"] .cc-adx-text small { color:#cbd5e1; }
+    html[data-theme="dark"] .cc-adx-btn.is-phone { background:#064e3b; color:#d1fae5; box-shadow:none; }
+    html[data-theme="dark"] .cc-adx-empty { background:#172033; border-color:#334155; }
+    @media (prefers-reduced-motion:reduce) { .cc-adx, .cc-adx-media img, .cc-adx-btn { animation:none; transition:none; } .cc-adx-timer { display:none; } }
     @media (max-width:600px) { html,body { overflow-x:clip; } .page-shell, .live-shell { padding-top:4px !important; } .cc-ad-slot { min-height:0; margin:4px auto 6px; overflow:visible; } .cc-ad-dashboard-card { display:block; height:auto; min-height:0; width:100%; padding:0; box-sizing:border-box; border:0; border-radius:10px; background:transparent; box-shadow:none; overflow:hidden; } .cc-ad-dashboard-image { width:100%; height:auto; max-height:180px; padding:0; border-radius:10px; } .cc-ad-dashboard-image a { height:auto; } .cc-ad-dashboard-image img { width:100%; height:auto; max-height:180px; } .cc-ad-mobile-phone { display:none !important; } .cc-ad-mobile-web { display:none !important; } .cc-ad-dashboard-copy { display:none !important; } .cc-ad-dashboard-details { display:none !important; } .cc-ad-dashboard-cta { display:none !important; } }
   `;
   document.head.appendChild(style);
@@ -55,15 +117,17 @@
   }
 
   function placeholder(container) {
+    // Dec 21 2026: same words, in the app's card look
     container.innerHTML = `
-      <article class="cc-ad cc-ad-placeholder" aria-label="Advertisement placeholder">
-        <small>Advertisement</small>
-        <strong>Available advertising space</strong>
+      <article class="cc-adx-empty" aria-label="Advertisement placeholder">
+        <span aria-hidden="true">📣</span>
+        <span><small>Advertisement</small><strong>Available advertising space</strong></span>
       </article>`;
   }
 
   function safeHttpUrl(value) {
     const raw = String(value || "").trim();
+    if (!raw) return ""; // Dec 21 2026: an empty image / website was read as this site's own address
     try {
       const url = new URL(raw, window.location.origin);
       return ["http:", "https:"].includes(url.protocol) ? url.href : "";
@@ -115,6 +179,46 @@
     return card;
   }
 
+  // Dec 21 2026 (Amit): the new ad card - same ad fields and links as dashboardCard above (picture -> website or
+  // phone, Call / website buttons, name, offer, address), laid out like the rest of the app. README "Ads look".
+  function adCard(ad, index, total) {
+    const image = safeHttpUrl(ad.image_url);
+    const clickUrl = safeHttpUrl(ad.click_url);
+    const phoneUrl = phoneLink(ad.phone);
+    const imageDestination = clickUrl || phoneUrl;
+    const title = esc(ad.title || "");
+    const description = esc(ad.description || "");
+    const address = esc(ad.address || "");
+    const place = esc(String(ad.address || "").split(",").map((part) => part.trim()).filter(Boolean).slice(-1)[0] || "");
+    const ctaText = esc(String(ad.cta_text || "").trim() || "Visit website");
+    const linkAttrs = (url) => (url.startsWith("tel:") ? "" : ' target="_blank" rel="sponsored noopener"');
+    const picture = image
+      ? `<span class="cc-adx-bg" style="background-image:url('${esc(image).replace(/'/g, "%27")}')" aria-hidden="true"></span><img src="${esc(image)}" alt="${title || "Advertisement"}" loading="lazy" />`
+      : `<span class="cc-adx-noimg" aria-hidden="true"></span>`;
+    // an ad without a picture: its name (and town) on the coloured block. A picture is never covered - the
+    // advertiser's own artwork shows whole, and the name goes under it.
+    const over = !image && (title || place)
+      ? `<span class="cc-adx-shade" aria-hidden="true"></span><span class="cc-adx-over">${title ? `<b>${title}</b>` : ""}${place ? `<span class="cc-adx-place">📍 ${place}</span>` : ""}</span>`
+      : "";
+    const inside = `${picture}${over}<span class="cc-adx-tag">Sponsored</span>`;
+    const media = imageDestination
+      ? `<a class="cc-adx-media${image ? "" : " is-text"}" href="${esc(imageDestination)}"${linkAttrs(imageDestination)} aria-label="${title || "Advertisement"}">${inside}</a>`
+      : `<div class="cc-adx-media${image ? "" : " is-text"}">${inside}</div>`;
+    const globe = globeIcon();
+    const buttons = [
+      phoneUrl ? `<a class="cc-adx-btn is-phone" href="${esc(phoneUrl)}" aria-label="Call ${title || "advertiser"}">${phoneIcon()}<span>Call</span></a>` : "",
+      clickUrl ? `<a class="cc-adx-btn is-web" href="${esc(clickUrl)}" target="_blank" rel="sponsored noopener">${globe}<span>${ctaText}</span></a>` : "",
+    ].join("");
+    const text = title || description || address
+      ? `<div class="cc-adx-text">${title ? `<b class="${image ? "" : "is-dup"}">${title}</b>` : ""}${description ? `<p>${description}</p>` : ""}${address ? `<small>📍 ${address}</small>` : ""}</div>`
+      : "";
+    const dots = total > 1
+      ? `<div class="cc-adx-dots" role="group" aria-label="More ads">${Array.from({ length: total }, (_, at) => `<button type="button" class="${at === index ? "is-on" : ""}" data-ad-dot="${at}" aria-label="Ad ${at + 1} of ${total}"${at === index ? ' aria-current="true"' : ""}></button>`).join("")}</div>`
+      : "";
+    const timer = total > 1 ? `<span class="cc-adx-timer" style="--cc-ad-ms:${ROTATE_MS}ms" aria-hidden="true"></span>` : "";
+    return `<article class="cc-adx dashboard-ad-banner" aria-label="Sponsored: ${title || "advertisement"}">${media}${text || buttons ? `<div class="cc-adx-body">${text}${buttons ? `<div class="cc-adx-actions">${buttons}</div>` : ""}</div>` : ""}${dots}${timer}</article>`;
+  }
+
   async function loadContainer(container) {
     const placement = container.dataset.adPlacement || "live";
     const location = currentLocation();
@@ -132,7 +236,7 @@
       const render = () => {
         const ad = ads[index % ads.length];
         if (placement === "dashboard" || placement === "live" || placement === "player_profile" || placement === "all") {
-          container.innerHTML = dashboardCard(ad);
+          container.innerHTML = adCard(ad, index % ads.length, ads.length);
           index += 1;
           return;
         }
@@ -145,7 +249,36 @@
         index += 1;
       };
       render();
-      if (ads.length > 1) window.setInterval(render, ROTATE_MS);
+      if (container._ccAdTimer) window.clearInterval(container._ccAdTimer);
+      if (ads.length > 1) {
+        // a dot (or a swipe) shows that ad now and restarts the 15 s timer
+        const restart = () => {
+          window.clearInterval(container._ccAdTimer);
+          container._ccAdTimer = window.setInterval(() => { if (!container._ccAdPaused) render(); }, ROTATE_MS);
+        };
+        const show = (at) => {
+          index = ((at % ads.length) + ads.length) % ads.length;
+          render();
+          restart();
+        };
+        container.onclick = (event) => {
+          const dot = event.target.closest("[data-ad-dot]");
+          if (dot) show(Number(dot.dataset.adDot) || 0);
+        };
+        // swipe left / right on a phone; the ad waits while a finger or the mouse is on it
+        let startX = null;
+        container.ontouchstart = (event) => { startX = event.touches[0].clientX; container._ccAdPaused = true; };
+        container.ontouchend = (event) => {
+          container._ccAdPaused = false;
+          if (startX === null) return;
+          const moved = event.changedTouches[0].clientX - startX;
+          startX = null;
+          if (Math.abs(moved) > 40) show((index - 1) + (moved < 0 ? 1 : -1));
+        };
+        container.onmouseenter = () => { container._ccAdPaused = true; };
+        container.onmouseleave = () => { container._ccAdPaused = false; };
+        restart();
+      }
     } catch (error) {
       placeholder(container);
     }

@@ -2,6 +2,8 @@
  * /leagues - Nov 10 2026 (Amit): leagues / series. Everyone sees each league's groups, points tables and matches.
  * The superadmin also creates leagues, adds groups (A, B, C...), puts clubs in groups and adds played matches.
  * README "Leagues and series".
+ * Dec 27 2026 (testing leagues for Amit): the ✕ buttons (take a team out of a group, take a match out of the league)
+ * did nothing - a <button> without type="button" counts as a submit button, and the click handler skips those.
  */
 (function leaguesPage() {
   const list = document.getElementById("leaguesList");
@@ -39,7 +41,7 @@
     const rows = group.standings
       .map(
         (row, index) => `<tr>
-          <td>${index + 1}</td><td>${esc(row.club_name)}${isSuperadmin ? ` <button class="secondary-button" data-remove-team="${esc(group.id)}|${esc(row.club_id)}" title="Remove from group">✕</button>` : ""}</td>
+          <td>${index + 1}</td><td>${esc(row.club_name)}${isSuperadmin ? ` <button type="button" class="secondary-button" data-remove-team="${esc(group.id)}|${esc(row.club_id)}" title="Remove from group">✕</button>` : ""}</td>
           <td>${row.played}</td><td>${row.won}</td><td>${row.lost}</td><td>${row.tied}</td><td>${row.no_result}</td>
           <td><strong>${row.points}</strong></td><td>${nrr(row.nrr)}</td></tr>`
       )
@@ -66,7 +68,7 @@
     const items = league.matches
       .map((match) => {
         const scores = match.teams.map((team) => `${esc(team)}${match.scores[team] ? ` ${esc(match.scores[team])}` : ""}`).join(" v ");
-        const remove = isSuperadmin ? ` <button class="secondary-button" data-remove-match="${esc(league.id)}|${esc(match.ref)}" title="Take out of league">✕</button>` : "";
+        const remove = isSuperadmin ? ` <button type="button" class="secondary-button" data-remove-match="${esc(league.id)}|${esc(match.ref)}" title="Take out of league">✕</button>` : "";
         return `<li><a href="${esc(match.url)}">${esc(match.date || "No date")} · ${scores}</a> - <strong>${esc(match.result)}</strong>${match.group_id ? ` <small>(Group ${esc(groupName[match.group_id] || "")})</small>` : ""}${remove}</li>`;
       })
       .join("");
