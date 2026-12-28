@@ -26,7 +26,54 @@
       .leagues-page .toolbar-actions > button { min-height: 44px; }
       .leagues-page .toolbar-actions > form { flex: 1 1 100%; }
       .leagues-page [data-remove-team], .leagues-page [data-remove-match] { min-height: 0 !important; width: 24px; height: 24px; padding: 0 !important; margin-left: 4px; border-radius: 50%; font-size: 0.7rem; line-height: 1; display: inline-grid; place-items: center; vertical-align: middle; }
+      /* Dec 27 2026 (Amit: league rules, squads, playoffs, stats - README "League rules, squads, playoffs and stats") */
+      .leagues-page .league-status { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; vertical-align: middle; background: #e8eefc; color: #1d3a8a; }
+      .leagues-page .league-status-active { background: #e3f6ea; color: #136c34; }
+      .leagues-page .league-status-playoffs { background: #fff1d6; color: #8a5200; }
+      .leagues-page .league-status-completed { background: #ede7fb; color: #4b2a9c; }
+      .leagues-page .league-section { border: 1px solid rgba(15, 23, 42, 0.12); border-radius: 12px; margin: 12px 0; background: rgba(255, 255, 255, 0.6); }
+      .leagues-page .league-section > summary { cursor: pointer; padding: 12px 14px; font-weight: 700; list-style-position: inside; }
+      .leagues-page .league-section-body { padding: 0 14px 14px; }
+      .leagues-page .league-rules { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 8px; }
+      .leagues-page .league-rules dt { font-weight: 700; }
+      .leagues-page .league-rules dd { margin: 0; }
+      .leagues-page .league-rules-text { white-space: normal; background: rgba(15, 23, 42, 0.04); padding: 8px 10px; border-radius: 8px; }
+      .leagues-page .league-rules-form fieldset { border: 1px solid rgba(15, 23, 42, 0.12); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+      .leagues-page .league-rules-form legend { font-weight: 700; padding: 0 6px; }
+      .leagues-page .league-rules-form label, .leagues-page .league-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; font-weight: 500; }
+      .leagues-page .league-rules-form input, .leagues-page .league-rules-form select, .leagues-page .league-rules-form textarea,
+      .leagues-page .league-fields input { min-height: 42px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(15, 23, 42, 0.2); font: inherit; width: 100%; box-sizing: border-box; }
+      .leagues-page .league-rules-form .league-wide { margin-bottom: 10px; }
+      .leagues-page .league-fields .league-check { flex-direction: row; align-items: center; }
+      .leagues-page .league-fields .league-check input { width: auto; min-height: 0; }
+      .leagues-page .league-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+      .leagues-page .league-list { list-style: none; padding: 0; margin: 6px 0; }
+      .leagues-page .league-list li { padding: 4px 0; border-bottom: 1px solid rgba(15, 23, 42, 0.06); }
+      .leagues-page .league-checklist ul { list-style: none; padding: 0; }
+      .leagues-page li.ok { color: #136c34; }
+      .leagues-page li.todo { color: #8a5200; }
+      .leagues-page .league-role { display: inline-block; font-size: 0.68rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.07); }
+      .leagues-page .league-role-captain { background: #102a5c; color: #fff; }
+      .leagues-page .league-role-vice_captain { background: #d7e3ff; color: #102a5c; }
+      .leagues-page .league-rank { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #102a5c; color: #fff; font-size: 0.72rem; margin-right: 4px; }
+      .leagues-page .league-champion { background: linear-gradient(90deg, #fff4cc, #ffe08a); border-radius: 12px; padding: 12px 14px; font-size: 1.05rem; margin: 8px 0; }
+      .leagues-page .league-pos { margin: 4px 0 8px; }
+      .leagues-page .league-bracket li { margin-bottom: 10px; }
+      .leagues-page .league-small { min-height: 30px !important; padding: 4px 10px !important; font-size: 0.78rem; }
+      .leagues-page .league-x { min-height: 0 !important; width: 24px; height: 24px; padding: 0 !important; margin-left: 4px; border-radius: 50%; font-size: 0.7rem; line-height: 1; display: inline-grid; place-items: center; vertical-align: middle; }
+      .leagues-page .league-result-form { margin-top: 6px; }
+      .leagues-page [hidden] { display: none !important; }
+      .leagues-page .league-card, .leagues-page .league-section, .leagues-page .league-rules-form fieldset { min-width: 0; max-width: 100%; box-sizing: border-box; }
+      .leagues-page .league-rules-form input, .leagues-page .league-rules-form select { min-width: 0; }
+      @media (prefers-color-scheme: dark) {
+        .leagues-page .league-section { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.14); }
+        .leagues-page .league-champion { color: #2b1d00; }
+      }
       @media (max-width: 600px) {
+        .leagues-page .league-rules { grid-template-columns: 1fr; }
+        .leagues-page .league-rules dt { margin-top: 6px; }
+        .leagues-page .league-rules-form fieldset { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 8px; gap: 8px; }
+        .leagues-page .league-section-body { padding: 0 8px 10px; }
         .leagues-page .toolbar-actions > input,
         .leagues-page .toolbar-actions > select,
         .leagues-page .toolbar-actions > button { flex: 1 1 100%; width: 100%; }
@@ -57,7 +104,7 @@
             </div>
             <button type="button" class="cc-share" data-share>🔗 Share</button>
           </div>
-          <p class="lede">Points table for each group: win 2, tie or no result 1, loss 0. Teams level on points are split by net run rate (NRR).</p>
+          <p class="lede">Every league sets its own rules - format, overs, points, tie-breakers, squads and playoffs. Open a league's rules to see them.</p>
         </div>
       </section>
       <section id="leagueAdmin" class="panel onboarding-panel" hidden>
@@ -80,6 +127,6 @@
     </main>
     <script src="/assets/public_header.js?v=20261204playerprofile"></script>
     <script src="/assets/share.js?v=20261129a"></script>
-    <script src="/assets/leagues.js?v=20261227fix"></script>
+    <script src="/assets/leagues.js?v=20261227rules2"></script>
   </body>
 </html>

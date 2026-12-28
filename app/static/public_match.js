@@ -12,6 +12,12 @@
  * Everything is worked out from the ball-by-ball scorebook (GET /api/public/match/{id}), so the page always
  * matches the Score page. Live matches refresh every 10 seconds (only redrawn when something changed) and new
  * fours / sixes / wickets / fifties / hundreds and the win are celebrated (celebrate.js).
+ * Dec 28 2026 (Amit: "live animated game play ball by ball and once the game is over we will show the highlights
+ * of the game"): the Live tab opens with an animated ball card - every new ball pops in (several new balls play one
+ * after another), coloured by what happened (FOUR, SIX, OUT, runs, dot, extras) with the score after that ball;
+ * optional sound (off until tapped). A finished match has a Highlights tab: wickets, sixes, fours, fifties /
+ * hundreds and the winning moment with the score at each, filters, and "Copy for WhatsApp".
+ * README "Live ball cards and highlights".
  */
 (() => {
   const root = document.getElementById("pmApp");
@@ -23,7 +29,7 @@
       .replaceAll('"', "&quot;")
       .replaceAll("'", "&#39;");
 
-  const TABS = ["live", "scorecard", "commentary"];
+  const TABS = ["live", "scorecard", "highlights", "commentary"];
   let activeTab = TABS.includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : "live";
   let openInnings = null; // Set of innings numbers opened on the Scorecard tab (null = just the latest)
   let lastData = null;
@@ -382,9 +388,10 @@
   }
 
   // A finished match has no Live tab (Dhruvika, Oct 31): just Scorecard and Commentary, opening on the Scorecard.
-  function renderTabs(done = false) {
-    const shown = done ? TABS.filter((t) => t !== "live") : TABS;
-    const label = { live: "Live", scorecard: "Scorecard", commentary: "Commentary" };
+  function renderTabs(done = false, hasBalls = false) {
+    // live match: Live / Scorecard / Commentary; finished: Scorecard / Highlights (when it was scored ball by ball) / Commentary
+    const shown = done ? TABS.filter((t) => t !== "live" && (t !== "highlights" || hasBalls)) : TABS.filter((t) => t !== "highlights");
+    const label = { live: "Live", scorecard: "Scorecard", highlights: "Highlights", commentary: "Commentary" };
     return `<nav class="pm-tabbar" role="tablist">${shown.map(
       (t) => `<button type="button" role="tab" data-tab="${t}" aria-selected="${t === activeTab}" class="${t === activeTab ? "on" : ""}">${label[t]}</button>`
     ).join("")}</nav>`;
@@ -476,6 +483,7 @@
     if (!current) return '<p class="pm-empty">No balls bowled yet. The score shows here as soon as scoring starts.</p>';
     const parts = [];
     const showNow = isLive && !f.done;
+    if (f.balls.length) parts.push(ballCardHtml(match));
     if (f.balls.length) parts.push(`<div class="pm-strip" data-recent>${overStrip(f)}</div>`);
     const wp = winProbability(match, state);
     if (wp) {
@@ -682,11 +690,244 @@
     return scorer + blocks;
   }
 
+
+  // ---------- Dec 28 2026: animated ball card (Live tab) ----------
+  // Score after every ball of an innings: ball -> { runs, wickets, legal } (same counting as inningsFacts).
+  function runningScores(inn) {
+    const out = new Map();
+    let runs = 0;
+    let wickets = 0;
+    let legal = 0;
+    (inn.balls || []).forEach((b) => {
+      runs += ballRuns(b);
+      if (isLegal(b)) legal += 1;
+      if (b.wicket && String(b.wicket_type || "").toLowerCase() !== "retired_out") wickets += 1;
+      out.set(b, { runs, wickets, legal });
+    });
+    return out;
+  }
+
+  const BIG = { four: "FOUR!", six: "SIX!", w: "OUT!", dot: "Dot ball", x: "Extra" };
+  function ballCardFor(entry) {
+    if (!entry) return null;
+    const { ball: b, inn, score } = entry;
+    const kind = ballClass(b);
+    const rb = Number(b.runs_bat || 0);
+    const er = Number(b.extras_runs || 0);
+    let big = BIG[kind] || `${rb} run${rb === 1 ? "" : "s"}`;
+    if (String(b.wicket_type || "").toLowerCase() === "retired_out") big = "Retired out";
+    else if (b.extras_type === "wide") big = er > 1 ? `Wide + ${er - 1}` : "Wide";
+    else if (b.extras_type === "no_ball") big = rb === 6 ? "No ball + SIX" : rb === 4 ? "No ball + FOUR" : rb ? `No ball + ${rb}` : "No ball";
+    else if (b.extras_type === "bye") big = `${er} bye${er === 1 ? "" : "s"}`;
+    else if (b.extras_type === "leg_bye") big = `${er} leg bye${er === 1 ? "" : "s"}`;
+    const icon = { four: "🏏", six: "🚀", w: "☝️", dot: "•", run: "🏃", x: "➕" }[kind] || "🏏";
+    return {
+      kind,
+      icon,
+      big,
+      line: commentaryLine(b),
+      meta: `${esc(inn.batting_team)} ${score.runs}/${score.wickets} · ${overs(score.legal)} ov`,
+    };
+  }
+
+  let cardEntry = null; // the ball the card shows now (kept across redraws)
+  const cardQueue = [];
+  let cardTimer = null;
+  const cardSeen = new Set();
+  let cardFirst = true;
+  const CARD_MS = 1600;
+  const reducedMotion = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const soundOn = () => {
+    try {
+      return localStorage.getItem("ccBallSound") === "on";
+    } catch (e) {
+      return false;
+    }
+  };
+
+  function ballCardHtml(match) {
+    const c = ballCardFor(cardEntry);
+    if (!c) return "";
+    return `<div class="pm-ballcard is-${c.kind}" data-ballcard aria-live="polite">
+        <div class="pm-bc-top"><span class="pm-bc-live"><span class="pm-bc-dot"></span>Ball by ball</span>
+          <button type="button" class="pm-bc-sound" data-ball-sound aria-pressed="${soundOn()}">${soundOn() ? "🔊 Sound on" : "🔈 Sound off"}</button></div>
+        <div class="pm-bc-main"><span class="pm-bc-icon" aria-hidden="true">${c.icon}</span><b class="pm-bc-big">${esc(c.big)}</b></div>
+        <p class="pm-bc-line">${c.line}</p>
+        <p class="pm-bc-meta">${c.meta}</p>
+        ${cardQueue.length ? `<p class="pm-bc-more">+${cardQueue.length} more ball${cardQueue.length === 1 ? "" : "s"} coming</p>` : ""}
+      </div>`;
+  }
+
+  function paintCard() {
+    const el = root && root.querySelector("[data-ballcard]");
+    if (!el) return;
+    const fresh = document.createElement("div");
+    fresh.innerHTML = ballCardHtml(lastData || {});
+    const next = fresh.firstElementChild;
+    if (!next) return;
+    if (!reducedMotion()) next.classList.add("pm-bc-play");
+    el.replaceWith(next);
+  }
+
+  let audio = null;
+  function beep(kind) {
+    if (!soundOn() || !["four", "six", "w"].includes(kind)) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const notes = kind === "six" ? [523, 659, 784, 1047] : kind === "four" ? [523, 784] : [330, 220];
+      notes.forEach((freq, i) => {
+        const o = audio.createOscillator();
+        const g = audio.createGain();
+        o.type = kind === "w" ? "sawtooth" : "triangle";
+        o.frequency.value = freq;
+        const t = audio.currentTime + i * 0.12;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+        o.connect(g).connect(audio.destination);
+        o.start(t);
+        o.stop(t + 0.2);
+      });
+    } catch (e) {
+      /* no sound on this device */
+    }
+  }
+
+  function playNextCard() {
+    cardTimer = null;
+    const next = cardQueue.shift();
+    if (!next) return;
+    cardEntry = next;
+    paintCard();
+    beep(ballClass(next.ball));
+    if (cardQueue.length) cardTimer = setTimeout(playNextCard, reducedMotion() ? 600 : CARD_MS);
+  }
+
+  // New balls since the last refresh go into the queue and play one after another (the most recent 8 at most).
+  function queueBallCards(match) {
+    const innings = (Array.isArray(match.scorebook?.innings) ? match.scorebook.innings : []).slice().sort((a, b) => a.inning_number - b.inning_number);
+    const all = [];
+    innings.forEach((inn) => {
+      const scores = runningScores(inn);
+      (inn.balls || []).forEach((ball) => all.push({ ball, inn, score: scores.get(ball) }));
+    });
+    const key = (e) => e.ball.id || `${e.inn.inning_number}:${e.ball.over_number}.${e.ball.ball_number}:${e.ball.striker}:${e.ball.bowler}`;
+    if (cardFirst) {
+      cardFirst = false;
+      all.forEach((e) => cardSeen.add(key(e)));
+      cardEntry = all[all.length - 1] || null;
+      return false;
+    }
+    // an undo / correction: show the latest ball as it is now
+    const latest = all[all.length - 1] || null;
+    const fresh = all.filter((e) => !cardSeen.has(key(e)));
+    fresh.forEach((e) => cardSeen.add(key(e)));
+    if (!fresh.length) {
+      if (!cardQueue.length && !cardTimer && latest && cardEntry && key(latest) !== key(cardEntry)) cardEntry = latest;
+      return false;
+    }
+    cardQueue.push(...fresh);
+    if (cardQueue.length > 8) cardQueue.splice(0, cardQueue.length - 8);
+    if (!cardTimer) playNextCard();
+    return true;
+  }
+
+  // ---------- Dec 28 2026: Highlights tab (finished matches) ----------
+  let highlightFilter = "all";
+  function matchHighlights(match, state) {
+    const items = [];
+    state.played.forEach((inn) => {
+      const scores = runningScores(inn);
+      const batRuns = {};
+      const bowlerWkts = {};
+      const streak = {}; // bowler -> wickets on his balls in a row (a hat-trick is 3; wides / no balls don't break it)
+      const balls = inn.balls || [];
+      balls.forEach((b, index) => {
+        const sc = scores.get(b);
+        const at = `${sc.runs}/${sc.wickets} (${overs(sc.legal)} ov)`;
+        const base = { inn, ball: ballNo(b), at, team: inn.batting_team };
+        const kind = ballClass(b);
+        const fromBat = !["bye", "leg_bye"].includes(b.extras_type);
+        const retired = String(b.wicket_type || "").toLowerCase() === "retired_out";
+        const before = batRuns[b.striker] || 0;
+        if (fromBat) batRuns[b.striker] = before + Number(b.runs_bat || 0);
+        const after = batRuns[b.striker] || 0;
+        if (b.wicket && !retired) {
+          bowlerWkts[b.bowler] = (bowlerWkts[b.bowler] || 0) + (["run_out", "retired_hurt"].includes(String(b.wicket_type || "").toLowerCase()) ? 0 : 1);
+          const out = b.wicket_player || b.striker;
+          items.push({ ...base, type: "wicket", icon: "☝️", text: `<b>OUT!</b> ${esc(out)} ${esc(howOut(b))} for ${batRuns[out] || 0}` });
+        } else if (kind === "six" || (b.extras_type === "no_ball" && Number(b.runs_bat) === 6)) {
+          items.push({ ...base, type: "six", icon: "🚀", text: `<b>SIX</b> by ${esc(b.striker)} off ${esc(b.bowler)}` });
+        } else if (kind === "four" || (b.extras_type === "no_ball" && Number(b.runs_bat) === 4)) {
+          items.push({ ...base, type: "four", icon: "🏏", text: `<b>FOUR</b> by ${esc(b.striker)} off ${esc(b.bowler)}` });
+        }
+        [50, 100, 150, 200].forEach((mark) => {
+          if (before < mark && after >= mark) items.push({ ...base, type: "milestone", icon: mark >= 100 ? "💯" : "⭐", text: `<b>${mark >= 100 ? "HUNDRED" : "FIFTY"}</b> for ${esc(b.striker)} (${mark === 150 || mark === 200 ? `${mark}` : `${after}`})` });
+        });
+        if (b.wicket && !retired && bowlerWkts[b.bowler] === 5) items.push({ ...base, type: "milestone", icon: "🖐️", text: `<b>FIVE WICKETS</b> for ${esc(b.bowler)}` });
+        const bowlerWicket = b.wicket && !retired && !["run_out", "retired_hurt"].includes(String(b.wicket_type || "").toLowerCase());
+        if (bowlerWicket) {
+          streak[b.bowler] = (streak[b.bowler] || 0) + 1;
+          if (streak[b.bowler] === 3) items.push({ ...base, type: "milestone", icon: "🎩", text: `<b>HAT-TRICK</b> for ${esc(b.bowler)}!` });
+        } else if (isLegal(b)) {
+          streak[b.bowler] = 0;
+        }
+        if (index === balls.length - 1 && state.done && inn === state.played[state.played.length - 1] && match.result && !/^tbd$/i.test(String(match.result))) {
+          items.push({ ...base, type: "milestone", icon: "🏆", text: `<b>${esc(match.result)}</b> - the last ball` });
+        }
+      });
+    });
+    return items;
+  }
+
+  function highlightsText(match, items) {
+    const head = `🏏 ${match.club_name || "Team 1"} v ${match.opponent || "Team 2"}${match.date_label ? ` · ${match.date_label}` : ""}\n${match.result || ""}\n`;
+    const strip = (html) => String(html).replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    let team = "";
+    const lines = [];
+    items.forEach((it) => {
+      if (it.team !== team) {
+        team = it.team;
+        lines.push(`\n${team} innings`);
+      }
+      lines.push(`${it.icon} ${it.ball} ${strip(it.text)} - ${it.at}`);
+    });
+    return `${head}${lines.join("\n")}\n\n${window.location.origin}${window.location.pathname}`;
+  }
+
+  function renderHighlightsTab(match, state) {
+    const all = matchHighlights(match, state);
+    if (!all.length) return '<p class="pm-empty">No highlights in this match.</p>';
+    const counts = { all: all.length, wicket: 0, six: 0, four: 0, milestone: 0 };
+    all.forEach((it) => (counts[it.type] += 1));
+    const labels = { all: "All", wicket: "Wickets", six: "Sixes", four: "Fours", milestone: "Milestones" };
+    if (!counts[highlightFilter]) highlightFilter = "all";
+    const chips = Object.keys(labels)
+      .filter((k) => counts[k])
+      .map((k) => `<button type="button" class="pm-hl-chip${k === highlightFilter ? " on" : ""}" data-hl-filter="${k}" aria-pressed="${k === highlightFilter}">${labels[k]} <small>${counts[k]}</small></button>`)
+      .join("");
+    const items = all.filter((it) => highlightFilter === "all" || it.type === highlightFilter);
+    let team = "";
+    const rows = [];
+    items.forEach((it) => {
+      if (it.team !== team) {
+        team = it.team;
+        rows.push(`<li class="pm-hl-inn">${esc(team)} innings</li>`);
+      }
+      rows.push(`<li class="pm-hl is-${it.type}"><span class="pm-hl-icon" aria-hidden="true">${it.icon}</span><span class="pm-hl-ball">${esc(it.ball)}</span><span class="pm-hl-text">${it.text}</span><span class="pm-hl-at">${esc(it.at)}</span></li>`);
+    });
+    return `<div class="pm-hl-head"><h2>Match highlights</h2><button type="button" class="pm-link" data-hl-copy>📋 Copy for WhatsApp</button></div>
+      <div class="pm-hl-chips" role="group" aria-label="Show">${chips}</div>
+      <ol class="pm-hl-list">${rows.join("")}</ol>
+      <p class="pm-hl-status" data-hl-status role="status"></p>`;
+  }
+
   // ---------- page ----------
   function render(match) {
     const state = matchState(match);
     if (state.done && activeTab === "live") activeTab = "scorecard";
-    const body = activeTab === "scorecard" ? renderScorecardTab(match, state) : activeTab === "commentary" ? renderCommentaryTab(match, state) : renderLive(match, state);
+    if (activeTab === "highlights" && !(state.done && state.played.length)) activeTab = state.done ? "scorecard" : "live";
+    const body = activeTab === "scorecard" ? renderScorecardTab(match, state) : activeTab === "commentary" ? renderCommentaryTab(match, state) : activeTab === "highlights" ? renderHighlightsTab(match, state) : renderLive(match, state);
     const updated = document.getElementById("pmUpdated")?.textContent || "";
     root.innerHTML = `
       ${renderHeader(match, state)}
@@ -698,15 +939,44 @@
         ${match.can_delete_completed ? `<button class="pm-delete-match" type="button" data-delete-match="${esc(match.id)}">Delete this wrong scorecard</button>` : ""}
       </div>
       <p class="pm-action-status" data-delete-status role="status" aria-live="polite"></p>
-      ${renderTabs(state.done)}
+      ${renderTabs(state.done, state.played.length > 0)}
       <section class="pm-body" role="tabpanel">${body}</section>
       <p class="pm-foot">${state.isLive ? "Updates by itself every 10 seconds." : ""}</p>`;
     const stamp = document.getElementById("pmUpdated");
     if (stamp) stamp.textContent = updated;
   }
 
-  root?.addEventListener("click", (event) => {
+  root?.addEventListener("click", async (event) => {
     if (!lastData) return;
+    if (event.target.closest("[data-ball-sound]")) {
+      try {
+        localStorage.setItem("ccBallSound", soundOn() ? "off" : "on");
+      } catch (e) {
+        /* private mode */
+      }
+      if (soundOn()) beep("four");
+      const button = event.target.closest("[data-ball-sound]");
+      button.textContent = soundOn() ? "🔊 Sound on" : "🔈 Sound off";
+      button.setAttribute("aria-pressed", String(soundOn()));
+      return;
+    }
+    const filter = event.target.closest("[data-hl-filter]");
+    if (filter) {
+      highlightFilter = filter.dataset.hlFilter;
+      render(lastData);
+      return;
+    }
+    if (event.target.closest("[data-hl-copy]")) {
+      const text = highlightsText(lastData, matchHighlights(lastData, matchState(lastData)).filter((it) => highlightFilter === "all" || it.type === highlightFilter));
+      const status = root.querySelector("[data-hl-status]");
+      try {
+        await navigator.clipboard.writeText(text);
+        if (status) status.textContent = "✅ Copied - paste it in WhatsApp.";
+      } catch (e) {
+        window.prompt("Copy the highlights:", text);
+      }
+      return;
+    }
     const deleteButton = event.target.closest("[data-delete-match]");
     if (deleteButton) {
       if (!lastData.can_delete_incomplete && !lastData.can_delete_completed) return;
@@ -854,7 +1124,9 @@
       const json = JSON.stringify(match);
       if (json !== lastJson) {
         lastJson = json;
+        const playing = queueBallCards(match); // Dec 28 2026: new balls play on the ball card
         render(match);
+        if (playing) paintCard();
       }
       if (justWon && window.ccCelebrateWin) setTimeout(() => window.ccCelebrateWin(resultNow), 900);
       celebrateNew(innings);

@@ -283,7 +283,13 @@ function isEditingFixture() {
     const data = await fetch(`/api/leagues/choices?club_id=${encodeURIComponent(clubId)}`).then((r) => (r.ok ? r.json() : { leagues: [] })).catch(() => ({ leagues: [] }));
     const leagues = data.leagues || [];
     const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-    select.innerHTML = `<option value="">Not a league match</option>` + leagues.map((l) => `<option value="${esc(l.id)}">League: ${esc(l.name)}${l.season ? ` (${esc(l.season)})` : ""}</option>`).join("");
+    select.innerHTML = `<option value="">Not a league match</option>` + leagues.map((l) => `<option value="${esc(l.id)}" data-overs="${esc(l.overs ?? "")}">League: ${esc(l.name)}${l.season ? ` (${esc(l.season)})` : ""}</option>`).join("");
     select.hidden = !leagues.length;
   }, 1000);
+  // Dec 27 2026 (Amit: league rules, nothing hard coded): picking a league fills the overs from that league's own rules.
+  select.addEventListener("change", () => {
+    const overs = select.selectedOptions[0]?.dataset.overs || "";
+    const box = document.getElementById("fixtureOvers");
+    if (overs && box) box.value = overs;
+  });
 })();

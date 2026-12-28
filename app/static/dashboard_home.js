@@ -86,7 +86,9 @@
       });
       if (!response.ok) return false;
       const payload = await response.json();
-      return Boolean(payload.can_edit_scorebook);
+      // Dec 28 2026 (Amit): an uploaded match gets Edit scorecard but no Edit ball-by-ball
+      if (!payload.can_edit_scorebook) return false;
+      return payload.uploaded_scorecard_url ? "summary" : true;
     } catch (error) {
       console.error("Could not check match scorebook permissions.", error);
       return false;
@@ -212,7 +214,7 @@
     const ballEditHref = `/score?match=${encodeURIComponent(m.id)}&edit=1`;
     return `<div class="home-match-card-wrap">${scorecard}<div class="home-match-actions">
       <a class="home-match-edit-link" href="${esc(editHref)}">Edit scorecard</a>
-      <a class="home-match-edit-link" href="${esc(ballEditHref)}">Edit ball-by-ball</a>
+      ${m.ballByBallLocked ? "" : `<a class="home-match-edit-link" href="${esc(ballEditHref)}">Edit ball-by-ball</a>`}
     </div></div>`;
   }
 
@@ -459,7 +461,10 @@
   function renderHome(bundle) {
     const selected = selectHome(bundle);
     selected.items.forEach((match) => {
-      if (match.kind === "result") match.canEditScorebook = Boolean(bundle.editable?.[match.id]);
+      if (match.kind === "result") {
+        match.canEditScorebook = Boolean(bundle.editable?.[match.id]);
+        match.ballByBallLocked = bundle.editable?.[match.id] === "summary";
+      }
     });
     items = selected.items;
     renderStrip();

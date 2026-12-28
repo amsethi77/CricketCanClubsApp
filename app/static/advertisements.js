@@ -97,6 +97,7 @@
     html[data-theme="dark"] .cc-adx-text p, html[data-theme="dark"] .cc-adx-text small { color:#cbd5e1; }
     html[data-theme="dark"] .cc-adx-btn.is-phone { background:#064e3b; color:#d1fae5; box-shadow:none; }
     html[data-theme="dark"] .cc-adx-empty { background:#172033; border-color:#334155; }
+    @media (max-width:719px) { .cc-adx-btn.is-web { display:none !important; } .cc-adx-body-webonly { display:none !important; } }
     @media (prefers-reduced-motion:reduce) { .cc-adx, .cc-adx-media img, .cc-adx-btn { animation:none; transition:none; } .cc-adx-timer { display:none; } }
     @media (max-width:600px) { html,body { overflow-x:clip; } .page-shell, .live-shell { padding-top:4px !important; } .cc-ad-slot { min-height:0; margin:4px auto 6px; overflow:visible; } .cc-ad-dashboard-card { display:block; height:auto; min-height:0; width:100%; padding:0; box-sizing:border-box; border:0; border-radius:10px; background:transparent; box-shadow:none; overflow:hidden; } .cc-ad-dashboard-image { width:100%; height:auto; max-height:180px; padding:0; border-radius:10px; } .cc-ad-dashboard-image a { height:auto; } .cc-ad-dashboard-image img { width:100%; height:auto; max-height:180px; } .cc-ad-mobile-phone { display:none !important; } .cc-ad-mobile-web { display:none !important; } .cc-ad-dashboard-copy { display:none !important; } .cc-ad-dashboard-details { display:none !important; } .cc-ad-dashboard-cta { display:none !important; } }
   `;
@@ -216,7 +217,13 @@
       ? `<div class="cc-adx-dots" role="group" aria-label="More ads">${Array.from({ length: total }, (_, at) => `<button type="button" class="${at === index ? "is-on" : ""}" data-ad-dot="${at}" aria-label="Ad ${at + 1} of ${total}"${at === index ? ' aria-current="true"' : ""}></button>`).join("")}</div>`
       : "";
     const timer = total > 1 ? `<span class="cc-adx-timer" style="--cc-ad-ms:${ROTATE_MS}ms" aria-hidden="true"></span>` : "";
-    return `<article class="cc-adx dashboard-ad-banner" aria-label="Sponsored: ${title || "advertisement"}">${media}${text || buttons ? `<div class="cc-adx-body">${text}${buttons ? `<div class="cc-adx-actions">${buttons}</div>` : ""}</div>` : ""}${dots}${timer}</article>`;
+    // Dec 28 2026 (Amit): on a phone the big "Visit website" button took over the screen - the picture already opens
+    // the website, so phones don't show that button. If nothing else is left under the picture (no name, offer,
+    // address or Call), that strip is hidden on a phone too.
+    // (an ad without a picture already shows its name on the coloured block, so its name alone doesn't count)
+    const textUnderPicture = Boolean(description || address || (title && image));
+    const webOnly = !textUnderPicture && !phoneUrl && clickUrl && imageDestination === clickUrl ? " cc-adx-body-webonly" : "";
+    return `<article class="cc-adx dashboard-ad-banner${webOnly ? " cc-adx-is-webonly" : ""}" aria-label="Sponsored: ${title || "advertisement"}">${media}${text || buttons ? `<div class="cc-adx-body${webOnly}">${text}${buttons ? `<div class="cc-adx-actions">${buttons}</div>` : ""}</div>` : ""}${dots}${timer}</article>`;
   }
 
   async function loadContainer(container) {

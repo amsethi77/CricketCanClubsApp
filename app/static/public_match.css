@@ -2095,3 +2095,57 @@ svg.pm-ballicon {
   border-color: #b91c1c;
   color: #b91c1c;
 }
+
+/* Dec 28 2026 (Amit: "live animated game play ball by ball ... highlights"): the ball card on the Live tab and the
+   Highlights tab of a finished match. README "Live ball cards and highlights". */
+.pm-ballcard { position: relative; margin: 4px 0 14px; padding: 14px 16px 12px; border-radius: 18px; color: #fff; overflow: hidden;
+  background: linear-gradient(135deg, #334155, #1e293b); box-shadow: 0 10px 26px rgba(15, 23, 42, .18); }
+.pm-ballcard.is-four { background: linear-gradient(135deg, #2563eb, #1d4ed8); }
+.pm-ballcard.is-six { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
+.pm-ballcard.is-w { background: linear-gradient(135deg, #f43f5e, #be123c); }
+.pm-ballcard.is-run { background: linear-gradient(135deg, #10b981, #047857); }
+.pm-ballcard.is-dot { background: linear-gradient(135deg, #64748b, #475569); }
+.pm-ballcard.is-x { background: linear-gradient(135deg, #f59e0b, #b45309); }
+.pm-bc-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font: 600 12px Inter, system-ui, sans-serif; opacity: .95; }
+.pm-bc-live { display: inline-flex; align-items: center; gap: 6px; text-transform: uppercase; letter-spacing: .06em; }
+.pm-bc-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: pm-bc-blink 1.4s ease-in-out infinite; }
+.pm-app .pm-bc-sound { min-height: 0 !important; padding: 4px 10px !important; border-radius: 999px !important; border: 1px solid rgba(255,255,255,.45) !important;
+  background: rgba(255,255,255,.14) !important; color: #fff !important; font: 600 12px Inter, system-ui, sans-serif !important; box-shadow: none !important; cursor: pointer; }
+.pm-bc-main { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
+.pm-bc-icon { font-size: 2rem; line-height: 1; }
+.pm-bc-big { font: 900 clamp(1.9rem, 9vw, 2.6rem)/1 Roboto, system-ui, sans-serif; letter-spacing: .01em; text-shadow: 0 3px 12px rgba(0,0,0,.2); }
+.pm-bc-line { margin: 2px 0 0; font: 500 15px/1.35 Inter, system-ui, sans-serif; }
+.pm-bc-line b { color: #fff; }
+.pm-bc-meta { margin: 6px 0 0; font: 600 13px Inter, system-ui, sans-serif; opacity: .9; }
+.pm-bc-more { margin: 6px 0 0; font: 600 12px Inter, system-ui, sans-serif; opacity: .85; }
+.pm-bc-play { animation: pm-bc-in .55s cubic-bezier(.2, .9, .25, 1.25); }
+.pm-bc-play .pm-bc-big { animation: pm-bc-big .7s cubic-bezier(.2, .9, .25, 1.35); }
+.pm-bc-play.is-six .pm-bc-icon, .pm-bc-play.is-four .pm-bc-icon { animation: pm-bc-fly .9s ease-out; }
+.pm-bc-play.is-w .pm-bc-main { animation: pm-bc-shake .5s ease-in-out .15s; }
+@keyframes pm-bc-in { 0% { transform: translateY(14px) scale(.96); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes pm-bc-big { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes pm-bc-fly { 0% { transform: translate(-30px, 20px) rotate(-30deg); opacity: 0; } 60% { transform: translate(6px, -6px) rotate(8deg); opacity: 1; } 100% { transform: none; } }
+@keyframes pm-bc-shake { 0%, 100% { transform: none; } 25% { transform: translateX(-6px); } 50% { transform: translateX(6px); } 75% { transform: translateX(-3px); } }
+@keyframes pm-bc-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .pm-bc-play, .pm-bc-play *, .pm-bc-dot { animation: none !important; } }
+
+.pm-hl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 4px 0 8px; }
+.pm-hl-head h2 { margin: 0; font: 700 18px Inter, system-ui, sans-serif; }
+.pm-hl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.pm-app .pm-hl-chip { min-height: 32px !important; padding: 4px 12px !important; border-radius: 999px !important; border: 1px solid rgba(15,23,42,.15) !important;
+  background: #fff !important; color: #101b2d !important; font: 600 13px Inter, system-ui, sans-serif !important; box-shadow: none !important; cursor: pointer; }
+.pm-app .pm-hl-chip.on { background: #101b2d !important; color: #fff !important; border-color: #101b2d !important; }
+.pm-hl-chip small { opacity: .7; margin-left: 2px; }
+.pm-hl-list { list-style: none; margin: 0; padding: 0; }
+.pm-hl-inn { margin: 12px 0 4px; font: 700 13px Inter, system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: #64748b; }
+.pm-hl { display: grid; grid-template-columns: 30px 44px 1fr; grid-template-areas: "icon ball text" "icon ball at"; column-gap: 8px; align-items: center;
+  padding: 9px 10px; margin: 0 0 6px; border-radius: 12px; background: #f8fafc; border-left: 4px solid #94a3b8; }
+.pm-hl.is-wicket { border-left-color: #e11d48; background: #fff1f2; }
+.pm-hl.is-six { border-left-color: #7c3aed; background: #f5f3ff; }
+.pm-hl.is-four { border-left-color: #2563eb; background: #eff6ff; }
+.pm-hl.is-milestone { border-left-color: #d97706; background: #fffbeb; }
+.pm-hl-icon { grid-area: icon; font-size: 1.3rem; text-align: center; }
+.pm-hl-ball { grid-area: ball; font: 700 13px Inter, system-ui, sans-serif; color: #475569; }
+.pm-hl-text { grid-area: text; font: 500 14px/1.35 Inter, system-ui, sans-serif; color: #101b2d; }
+.pm-hl-at { grid-area: at; font: 500 12px Inter, system-ui, sans-serif; color: #64748b; }
+.pm-hl-status { min-height: 1.2em; font: 600 13px Inter, system-ui, sans-serif; color: #047857; }

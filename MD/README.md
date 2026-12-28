@@ -2012,6 +2012,7 @@ Dec 21 2026 (Amit: "We have to improve the Ad's look and feel on dashboard, live
 - **Ad with no picture**: its name and town on a navy / red block with a 📣, offer and buttons below.
 - **Several ads**: they change every 15 s with a fade; dots on the picture and a thin red timer line along the bottom show which one and when the next comes. Tap a dot, or swipe left / right on a phone, to change; the ad waits while the mouse or a finger is on it.
 - **No ad**: the "Advertisement · Available advertising space" box in the same card style (📣).
+- **Phones (Dec 28 2026, Amit: "This visit website is taking over the screen. It should not be visible for phone layout, image has the link to take it to its website")**: on a screen narrower than 720px the website button is not shown - tapping the picture (or the coloured block of an ad with no picture) opens the website in a new tab. The Call button stays. If nothing else would be left under the picture (no offer, address or Call - e.g. a flyer with only a website), that white strip is not shown either, so the card is just the picture. Laptops and tablets 720px and wider still show the button.
 - Respects "reduce motion" (no fade / timer line).
 - Dark mode supported. Fixed on the way: an ad with no picture or no website showed a broken picture / a "Visit Website" button pointing at our own site; calling the location update twice no longer runs two rotation timers.
 
@@ -2027,8 +2028,96 @@ Amit: "we need to test the league or series as well". The whole feature (README 
 
 What was checked (all passed): only the superadmin can create / rename / delete leagues, add / remove groups and clubs, list and add played matches (visitor and club admin are refused); league IDs `L-XXXXX`, group IDs `<league>-A`; same name + season refused (any case), another season allowed; group "a" = A refused; a club can be in one group per league; the League picker on Add fixture and Upload a scorecard only offers leagues the club is in, and the server refuses a fixture / upload for a club outside the league or a deleted league; a new league fixture shows "Result not in yet"; "Add a played match" offers only played games between the league's teams that aren't in a league yet, and an added match is no longer offered; a match is in one league at a time; deleting a league keeps its fixtures and scorecards. Points table: win 2, tie / no result 1, loss 0; sorted by points then NRR; all out counts as the full overs; no-result games and one-innings games left out of NRR; the same game as a fixture and a scorecard counts once (linked, or same date + teams); a scorecard waiting for approval and a game with no result yet are listed but not counted; a cross-group game counts for each side in its own group (`tests/test_leagues.py`, 7 tests). Visitor / club admin see the page read-only on phone and laptop.
 
+Later the same day the fixed points (win 2, tie / no result 1, loss 0) were replaced by each league's own rules, and league admins can do the superadmin's league work for their league - see "League rules, squads, playoffs and stats". **A league made before this shows no points until its rules are saved.**
+
+## League rules, squads, playoffs and stats
+
+Dec 27 2026 (Amit: "Let's do it and not hard code any value. Each league admin should setup these before he initiates the league."). Code: `app/league_engine.py` (rules check, points table, playoffs, stats, fixtures - no web code) and the league part of `app/main.py`; page `/leagues` (`leagues.js`).
+
+**Nothing is hard coded.** Every league has its own rules and the form starts empty - no value is filled in for the admin. A league without rules shows played / won / lost but no points. The rules are:
+
+- Format (T20, T25, T30, ODI, Custom), overs an innings, players in a playing team, times each team plays the others (round robin 1-4).
+- Points for a win, tie, no result / abandoned, loss, walkover win and giving a walkover (may be minus, e.g. -1).
+- Tie-breakers in order: more wins, net run rate, head-to-head, fewer losses (any order, each once). "All out counts as the full overs" for net run rate: yes / no.
+- Squads: smallest and largest squad; transfers: none once in a squad / only the league admin / league admin until a transfer deadline.
+- Playoffs: none (top team is champion), final (top 2), semi-finals (1 v 4, 2 v 3), or qualifiers (Q1 1 v 2, Eliminator 3 v 4, Q2 loser Q1 v winner Eliminator, final). With two groups the seeds are A1, B1, A2, B2.
+- Playoff eligibility: league games a player must have played (on the scorecards); may the league admin make exceptions (with a reason).
+- Award thresholds: innings for average / strike rate, balls faced for strike rate, overs for economy, wickets for bowling average.
+- Dates: squad registration closes, league starts, league ends. Rules in words (optional).
+
+Every save is checked (e.g. a win must be worth more than a loss, smallest squad not bigger than the largest) and versioned; each change is written to the audit log with who made it and what changed (`league.rules`).
+
+**Who does what**
+
+| Who | Can |
+|---|---|
+| Superadmin | Create / delete leagues, name league admins (search by name / email - only the last 4 digits of a mobile are shown), and everything a league admin can |
+| League admin (any signed-in person the superadmin names) | Only in his league: rules, groups and teams, squads, Start league, make fixtures, add / take out matches, walkover / abandoned, playoffs, eligibility exceptions, Player of the Series. No other rights in the app |
+| Club admin / captain of a club in the league | Fill his own club's squad (players, one captain, one vice-captain) while the league is being set up and until the registration deadline; see "Who can play" |
+| Everyone | Read the rules, table, squads, matches, playoffs, stats, champion |
+
+**Steps** - status Setting up → Active → Playoffs → Completed:
+
+1. Superadmin creates the league and names its league admins.
+2. League admin saves the rules, adds groups and clubs, and the squads are filled (a player can be in one team per league).
+3. **Start league** - only when the checklist is green: rules saved, at least 2 teams, every squad between the smallest and largest size, one captain per team. After this groups and teams are locked and only the league admin changes squads (transfers follow the league's rule and are recorded).
+4. **Make fixtures** - round robin for each group (the league's number of rounds and overs): first round date, days between rounds, time, venue, optional WhatsApp message. No team plays twice in a round; games already in the league are not made again. Each fixture belongs to its home club and is edited like any other. Fixtures can also still be added on Add fixture - picking the league fills its overs.
+5. Results come from the scorecards. The league admin can record a **walkover** (who gets it + reason) or **abandoned** (no result + reason), or go back to the scorecard's result.
+6. **Start playoffs** - only when every league game has a confirmed result. The bracket comes from the final table; for each game the league admin makes the match (or it is linked). Winners move on by themselves. "Who can play" lists each squad player with his league games; exceptions need a reason. Playoff games don't count in the table.
+7. The final's winner is **champion** (runner-up shown) and the league becomes Completed (squads then locked). A league without playoffs: **Finish league** - the top of the table is champion. The league admin can pick the **Player of the Series**.
+
+**Stats and awards** are worked out from the league's own scorecards: runs, average, strike rate, 50s / 100s, highest, wickets, economy, bowling average, best bowling, catches, stumpings, run outs, Player of the Match awards. The award tables use the league's thresholds; equal values share a place. `/api/leagues/{id}/stats` gives every player's numbers.
+
+Tables (own, in the app database, not touched by save_store): `league_settings`, `league_state`, `league_admins`, `league_squads`, `league_playoffs`, `league_results`, `league_exceptions`. Deleting a league deletes these rows; its fixtures and scorecards stay.
+
+**Tested again (Dec 27 2026, second round)**: a league built from real scorecards (points with win 5 / loss 1, order by points then wins then NRR, each player's runs and wickets match his innings on the cards, award tables keep to the thresholds, playoff eligibility from real games, the AI assistant reads the league's own points rule); two groups with 3 teams each, 2 rounds (12 fixtures, home and away swapped, a bye each round, no cross-group games) and qualifiers (Q1 A1 v B1, Eliminator A2 v B2, Q2 loser Q1 v winner Eliminator, final); an abandoned final gives no champion until it is decided; registration deadline passed locks club admins out; "no transfers" after Start and the transfer deadline are enforced, and extending the deadline works; the audit log has rules changes and transfers; a league admin is refused (403) on every action in a league that isn't his. One fix: in another league the squad endpoint said "set the rules first" instead of "not allowed" - the permission check now comes first.
+
+**Tested a third time (Dec 27 2026)** - no changes needed: 14 kinds of wrong rules are refused with a plain message and nothing is saved (end before start, registration after the end, a tie-breaker twice, unknown format / playoffs, 51 or 2.5 overs, squad smaller than a team, 11 points, missing transfer deadline, bad date, missing yes / no, words for numbers); half and minus points are allowed; taking a team out of a group takes its squad too and frees its players; a removed league admin loses his rights at once; a no-playoffs league can't start playoffs and can't finish while a game has no result (clearing a result blocks it again); the top of the table becomes champion; 3 teams can't have semi-finals; a league name or rules text with code in it is shown as plain text.
+
+Tests: `tests/test_league_engine.py` (rules check, points with custom values, each tie-breaker incl. head-to-head, NRR rule, playoff seeds and brackets, fielding from dismissals, stats, award thresholds, round robin), `tests/test_leagues.py` (points table from the league's rules, no rules = no points, walkover / abandoned, playoff game not in the table). QA F130-F134.
+
+## Uploaded matches: no ball-by-ball editing
+
+Dec 28 2026 (Amit: "Edit ball by ball should not be allowed for uploaded matches. Please fix this as this would corrupt the scorecard"). A match whose scorecard came from an uploaded photo or file is never scored or edited ball by ball - its line-up screen used to open and scoring would have replaced the uploaded scorecard.
+
+**Which matches**: a fixture with an uploaded scorecard linked to it (the upload's match, or the match it was applied to - including one still waiting for review; a rejected or duplicate upload doesn't count), with player figures copied from an upload, or with a published uploaded scorecard matched to it - **and no balls scored**. A match that was scored ball by ball keeps its ball-by-ball editor even if a photo of it was uploaded too (its balls are the scorecard). Code: `_uploaded_scorecard_url` / `_refuse_ball_by_ball_for_uploaded` in `app/main.py`.
+
+**What changes**
+- Server: line-ups, scorebook set-up, adding / undoing / editing balls and the AI scorer answer 409 "This match's scorecard was uploaded, so it can't be scored or edited ball by ball ... Use Edit scorecard instead." for these matches - also when called directly.
+- `/score?match=...` (with or without `edit=1`): a "Scorecard uploaded - No ball-by-ball for this match" card with **View scorecard**, **Edit scorecard** (for people allowed to edit) and Back to matches, instead of the line-ups.
+- Score list: the match says "Scorecard uploaded" and opens its scorecard.
+- Home recent results: **Edit scorecard** stays, **Edit ball-by-ball** is not shown.
+- Match centre: no "Open live-style ball-by-ball editor" link; the note says to correct it with the scorecard form.
+- `/api/quick-score/{id}` gives `uploaded_scorecard_url` and `ball_by_ball_allowed`; `/api/quick-score/fixtures` and the dashboard fixtures give `uploaded_scorecard_url`.
+
+Tests: `tests/test_uploaded_no_ball_by_ball.py`. QA F136.
+
+## Live ball cards and highlights
+
+Dec 28 2026 (Amit: "Another new thing we need to add to our app is live animated game play ball by ball and once the game is over we will show the highlights of the game"). Dhruvika chose: **animated score cards** (not a drawn ground), **no extra step for scorers**, and **text highlights** (no video). All in `public_match.js` / `public_match.css` - the live match page `/live/{id}`; nothing new is stored, everything comes from the ball-by-ball scorebook.
+
+**Ball card (Live tab)**
+- At the top of the Live tab a big card shows the latest ball: FOUR! (blue), SIX! (purple), OUT! (red), runs (green), dot ball (grey), wide / no ball / byes (amber), with the commentary line ("Player 1 to Ali, FOUR!") and the score after that ball ("Heartlake 12/0 · 0.4 ov").
+- Every new ball pops in with an animation (the bat / rocket flies in for a four / six, the card shakes for a wicket). When several balls came in between two refreshes (the page checks every 10 s) they play **one after another** (1.6 s each, the latest 8 at most) with "+2 more balls coming"; it always ends on the score now.
+- Opening the page shows the latest ball without playing anything. After an undo the card goes back to the last ball as it is now.
+- **Sound**: off until the person taps "🔈 Sound off" (phones block sound before a tap); then a short tune for a four / six and a low buzz for a wicket. The choice is remembered on that phone.
+- "Reduce motion" on the phone: no animation, the card just changes.
+- The big FOUR / SIX / WICKET / FIFTY pop-ups (celebrate.js) still show as before.
+
+**Highlights tab (finished matches)**
+- A finished match scored ball by ball has tabs Scorecard · **Highlights** · Commentary (matches that only have an uploaded scorecard have no balls, so no Highlights tab).
+- One line per moment, innings by innings, with the over.ball and the score at that moment: every wicket ("OUT! Aneesh b Player 6 for 10"), six, four, fifty / hundred (150, 200), five wickets, **hat-trick** (3 of a bowler's wickets on his balls in a row - run outs don't count, wides / no balls don't break it) and the winning moment 🏆.
+- Filters: All / Wickets / Sixes / Fours / Milestones (with counts). The link `/live/{id}#highlights` opens straight on Highlights.
+- **📋 Copy for WhatsApp**: copies the match, the result, the highlights shown (with the filter) and the match link as plain text.
+
+Checked: the counts of sixes, fours and wickets in Highlights equal the scorecard's (e.g. Heartlake v GT: 9 sixes, 12 fours, 4 wickets); the card played FOUR → dot → SIX → wide in order when four balls came between refreshes. QA F137-F138.
+
 ## Change log
 
+- 2026-12-28: **Live ball cards and highlights** (Amit: "live animated game play ball by ball ... highlights"): animated ball card on the Live tab (every new ball pops in, several play in order, score after each ball, optional sound); Highlights tab on finished matches (wickets, sixes, fours, fifties / hundreds, five wickets, hat-tricks, the winning moment; filters; Copy for WhatsApp). README "Live ball cards and highlights"; QA F137-F138.
+- 2026-12-28: **Uploaded matches can't be edited ball by ball** (Amit: "this would corrupt the scorecard"): line-ups / scoring / ball edits / AI scorer refused for a match whose scorecard was uploaded (and has no balls); the Score page shows View / Edit scorecard instead; Home and the match centre no longer show the ball-by-ball edit links for them. README "Uploaded matches: no ball-by-ball editing"; QA F136.
+- 2026-12-28: **Ads on phones** (Amit: the Visit website button was taking over the screen): phones no longer show the website button - the picture opens the website; Call stays; an ad with only a picture and a website is just the picture. `advertisements.js` (cache version 20261228phonelink on Home, Live scores, player page, match page). README "Ads look"; QA F127.
+- 2026-12-27: **League rules, squads, playoffs and stats** (Amit: "Let's do it and not hard code any value. Each league admin should setup these before he initiates the league."). Each league's own rules (format, overs, points incl. walkover, tie-breakers, squads, transfers, playoffs, eligibility, award thresholds, dates) - the old fixed "win 2, tie 1" is gone. League admins named by the superadmin; club admins / captains fill their own squads until the registration deadline; Start league checklist; round-robin fixtures; walkover / abandoned; semi-finals / qualifiers / final with eligibility and exceptions; champion, runner-up, Player of the Series; player stats and award tables. New `app/league_engine.py`, `tests/test_league_engine.py`. README "League rules, squads, playoffs and stats"; QA F130-F134.
 - 2026-12-27: **Leagues and series tested** (Amit: "we need to test the league or series as well"). Fixed: Create a league form ran off the screen on a phone; the ✕ buttons (team out of a group, match out of the league) did nothing. Points table tidier on a phone. New `tests/test_leagues.py` (points, NRR, all out, no result, same game once, pending / no result yet, cross-group). README "Leagues and series - tested Dec 27 2026"; QA F128-F129.
 - 2026-12-21: **Ads look** (Amit: "We have to improve the Ad's look and feel on dashboard, live score and player profile pages"). Ad card in the app style: picture on a blurred backdrop with a Sponsored tag, name / offer / address, Call and website pill buttons, fade + dots between ads, nicer "Available advertising space". Admin Center unchanged. Fixed empty picture / website being read as our own site. `advertisements.js`; README "Ads look"; QA F127.
 - 2026-12-21: **No Apple for now** (Amit). Only Continue with Google / Sign up with Google is shown (greyed out with "Google sign-in coming soon." until the Google keys are set). Apple code kept, switched off in `oauth_login.PROVIDERS`.

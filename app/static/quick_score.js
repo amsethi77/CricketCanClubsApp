@@ -316,14 +316,16 @@
                 .map(
                   (f) => {
                     // Oct 29 2026: show the start time and whether the match is new, going on or finished
-                    const edit = Boolean(f.can_edit_scorebook && !f.open);
-                    const done = f.result && !/^tbd$/i.test(f.result);
+                    const edit = Boolean(f.can_edit_scorebook && !f.open && !f.uploaded_scorecard_url);
+                    // Dec 28 2026 (Amit): a match whose scorecard was uploaded is not scored / edited ball by ball
+                    const done = (f.result && !/^tbd$/i.test(f.result)) || Boolean(f.uploaded_scorecard_url);
                     const go = edit ? "Edit ›" : done ? "View ›" : f.started ? "Continue ›" : "Score now ›";
                     const href = edit
                       ? `/score?match=${encodeURIComponent(f.id)}&edit=1`
-                      : done ? `/live/${encodeURIComponent(f.id)}` : `/score?match=${encodeURIComponent(f.id)}`;
+                      : f.uploaded_scorecard_url ? f.uploaded_scorecard_url : done ? `/live/${encodeURIComponent(f.id)}` : `/score?match=${encodeURIComponent(f.id)}`;
                     const state = edit
                       ? '<b class="qs-state done">Ball-by-ball correction</b>'
+                      : f.uploaded_scorecard_url ? '<b class="qs-state done">Scorecard uploaded</b>'
                       : done ? `<b class="qs-state done">Finished</b> ${esc(f.result)}` : f.started ? '<b class="qs-state live">Live</b>' : "";
                     return `<a class="qs-fixture is-open${done ? " is-done" : ""}" href="${href}">
                     <span><strong>vs ${esc(f.opponent)}</strong><small>${esc(f.date_label)}${f.time ? ` · ${esc(f.time)}` : ""} · ${esc(f.overs)} overs</small>${state ? `<small class="qs-fx-state">${state}</small>` : ""}</span>
@@ -707,6 +709,19 @@
   function render() {
     const playedInnings = innings().filter((i) => (i.balls || []).length);
     const result = String(data.match?.result || "TBD");
+    // Dec 28 2026 (Amit: "Edit ball by ball should not be allowed for uploaded matches ... this would corrupt the
+    // scorecard"): no line-ups, scoring or ball edits for a match whose scorecard was uploaded.
+    if (!guest && data.uploaded_scorecard_url) {
+      const fixHref = data.can_edit_scorebook && data.match?.club_id
+        ? `/dashboard/widgets/match-center?focus_club_id=${encodeURIComponent(data.match.club_id)}&match_id=${encodeURIComponent(matchId)}#selectedAvailabilityTitle`
+        : "";
+      app.innerHTML = `<section class="qs-card qs-uploaded"><p class="qs-kicker">Scorecard uploaded</p><h1>No ball-by-ball for this match</h1>
+        <p class="qs-muted">This match's scorecard came from an uploaded photo or file, so it can't be scored or edited ball by ball - that would spoil the scorecard.${fixHref ? " To correct it, use Edit scorecard." : ""}</p>
+        <a class="qs-btn primary wide" href="${esc(data.uploaded_scorecard_url)}">View scorecard</a>
+        ${fixHref ? `<a class="qs-btn ghost wide" href="${esc(fixHref)}">Edit scorecard</a>` : ""}
+        <a class="qs-btn ghost wide" href="/score">Back to matches</a></section>`;
+      return;
+    }
     if (editMode && !data.can_edit_scorebook) {
       app.innerHTML = `<section class="qs-card"><h1>Editing not allowed</h1><p class="qs-muted">Only this match's assigned captain, club admins with scoring access, and superadmins can correct its ball-by-ball scorebook.</p>
         ${editMatchControl()}

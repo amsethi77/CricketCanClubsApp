@@ -158,6 +158,7 @@ try:
     import ai_chat as ai_chat
     import assistant_rag as assistant_rag
     import oauth_login as oauth_login
+    import league_engine as league_engine
     import usage_meter as usage_meter
     import ai_accuracy as ai_accuracy
     from llm_service import clear_query_cache, infer as llm_infer, list_llm_documents, list_prompt_manifest, reindex_llm_corpus
@@ -241,6 +242,7 @@ except ModuleNotFoundError:
     from app import ai_chat
     from app import assistant_rag
     from app import oauth_login
+    from app import league_engine
     from app.llm_service import clear_query_cache, infer as llm_infer, list_llm_documents, list_prompt_manifest, reindex_llm_corpus
     from app.player_merge import MergeError, choose_survivor, merge_members_in_store
     from app.ai_duplicate_engine import AIDuplicateEngine, identity_names
@@ -1970,7 +1972,16 @@ def current_dashboard(
     focus_club_id: str | None = None,
     requested_season_year: str | None = None,
 ) -> dict[str, Any]:
-    return build_dashboard(store, get_llm_status(), focus_club_id or "", requested_season_year or "")
+    dashboard = build_dashboard(store, get_llm_status(), focus_club_id or "", requested_season_year or "")
+    # Dec 28 2026: the match centre hides "Open live-style ball-by-ball editor" for uploaded matches
+    try:
+        for key in ("fixtures", "all_fixtures"):
+            for fixture in dashboard.get(key) or []:
+                if isinstance(fixture, dict) and fixture.get("id"):
+                    fixture["uploaded_scorecard_url"] = _uploaded_scorecard_url(store, fixture)
+    except Exception:
+        logger.exception("Dashboard: uploaded scorecard links skipped")
+    return dashboard
 
 
 def _club_is_disabled(club: dict[str, Any] | None) -> bool:
@@ -14031,6 +14042,7 @@ def _league_db() -> sqlite3.Connection:
             match_ref TEXT PRIMARY KEY, league_id TEXT NOT NULL, added_at TEXT NOT NULL DEFAULT '', added_by TEXT NOT NULL DEFAULT '');
         """
     )
+    _league_v2_tables(connection)  # Dec 27 2026: rules, admins, squads, playoffs (README "League rules, squads, playoffs and stats")
     return connection
 
 
@@ -14108,8 +14120,16 @@ def _league_match_info(store: dict[str, Any], match_ref: str) -> dict[str, Any] 
     return None
 
 
-def _league_payload(store: dict[str, Any], league: dict[str, Any]) -> dict[str, Any]:
+def _league_payload(store: dict[str, Any], league: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Points table, matches and playoffs of one league. Dec 27 2026 (Amit: "not hard code any value"): points,
+    tie-breakers and the net run rate rule come from the league's own rules (league_engine); a league without rules
+    yet shows played / won / lost but no points. Playoff matches don't count in the table. README "League rules,
+    squads, playoffs and stats"."""
     helpers = _store_helpers()
+    context = context if context is not None else _league_context(league["id"])
+    settings = context.get("settings")
+    overrides = context.get("overrides") or {}
+    playoff_refs = {slot.get("match_ref") for slot in context.get("playoffs") or [] if slot.get("match_ref")}
     clubs_by_id = {str(club.get("id") or ""): club for club in store.get("clubs", []) or []}
 
     def club_of(team_name: str, candidates: list[str]) -> str:
@@ -14122,6 +14142,7 @@ def _league_payload(store: dict[str, Any], league: dict[str, Any]) -> dict[str, 
 
     all_club_ids = [club_id for group in league["groups"] for club_id in group["club_ids"]]
     infos = [info for info in (_league_match_info(store, ref) for ref in league["match_refs"]) if info]
+
     # the same game as a fixture AND a scorecard counts once (the scorecard)
     def game_key(info: dict[str, Any]) -> tuple[str, frozenset[str]]:
         return info["date"], frozenset(club_of(name, all_club_ids) or normalize_name(name) for name in info["teams"] if name)
@@ -14129,68 +14150,65 @@ def _league_payload(store: dict[str, Any], league: dict[str, Any]) -> dict[str, 
     card_fixture_ids = {info["fixture_id"] for info in infos if info["kind"] == "scorecard" and info["fixture_id"]}
     card_keys = {game_key(info) for info in infos if info["kind"] == "scorecard"}
     infos = [info for info in infos if not (info["kind"] == "fixture" and (info["id"] in card_fixture_ids or game_key(info) in card_keys))]
-    tables: dict[str, dict[str, dict[str, Any]]] = {
-        group["id"]: {club_id: {"club_id": club_id, "club_name": str((clubs_by_id.get(club_id) or {}).get("name") or club_id), "played": 0, "won": 0, "lost": 0, "tied": 0, "no_result": 0, "points": 0, "runs_for": 0, "balls_for": 0, "runs_against": 0, "balls_against": 0} for club_id in group["club_ids"]}
-        for group in league["groups"]
-    }
+    # a playoff slot linked to a fixture whose scorecard is in the list points at the scorecard too
+    for info in infos:
+        if info["kind"] == "scorecard" and info["fixture_id"] and f"f:{info['fixture_id']}" in playoff_refs:
+            playoff_refs.add(info["ref"])
     group_of = {club_id: group["id"] for group in league["groups"] for club_id in group["club_ids"]}
-    matches = []
+    names = {club_id: str((clubs_by_id.get(club_id) or {}).get("name") or club_id) for club_id in all_club_ids}
+    matches, results = [], []
     for info in infos:
         team_names = [name for name in info["teams"] if name][:2]
         ids = [club_of(name, all_club_ids) for name in team_names]
         groups = {group_of.get(club_id) for club_id in ids if club_id in group_of}
         group_id = next(iter(groups)) if len(groups) == 1 else ("" if not groups else group_of.get(ids[0], ""))
         outcome = info["outcome"]
-        result = "Result not in yet" if outcome is None else ("Tied" if outcome[0] == "tie" else "No result" if outcome[0] == "nr" else f"{outcome[1]} won")
-        if not info["published"]:
-            result = "Scorecard waiting for approval"
+        override = overrides.get(info["ref"]) or (overrides.get(f"f:{info['fixture_id']}") if info["fixture_id"] else None)
+        kind, winner = None, None
+        if override:
+            kind = "walkover" if override["kind"] == "walkover" else "nr"
+            winner = override.get("winner_club_id") if kind == "walkover" else None
+        elif info["published"] and outcome is not None:
+            kind = "win" if outcome[0] == "win" else ("tie" if outcome[0] == "tie" else "nr")
+            if kind == "win":
+                winner = next((club_id for club_id, name in zip(ids, team_names) if helpers._same_side_name(outcome[1], name)), None)
+        if override:
+            result = f"{names.get(winner, 'Walkover')} won by walkover" if kind == "walkover" else "Abandoned (no result)"
+        else:
+            result = "Result not in yet" if outcome is None else ("Tied" if outcome[0] == "tie" else "No result" if outcome[0] == "nr" else f"{outcome[1]} won")
+            if not info["published"]:
+                result = "Scorecard waiting for approval"
+        stage = next((slot["stage"] for slot in context.get("playoffs") or [] if slot.get("match_ref") in {info["ref"], f"f:{info['fixture_id']}"}), "league")
         matches.append({
             "ref": info["ref"], "date": info["date"], "teams": team_names, "club_ids": ids, "group_id": group_id,
-            "result": result, "url": info["url"],
+            "result": result, "url": info["url"], "stage": stage, "kind": kind, "winner_club_id": winner, "override": override,
+            "overs_limit": info.get("overs_limit"),
             "scores": {name: (f"{side['runs']}" + (f"/{side['wickets']}" if side.get("wickets") not in (None, "") else "") + (f" ({side['overs']} ov)" if side.get("overs") not in (None, "") else "")) for name, side in info["sides"].items()},
         })
-        if not info["published"] or outcome is None or len(ids) != 2 or not all(ids):
+        if info["ref"] in playoff_refs or kind is None or len(ids) != 2 or not all(ids):
             continue
-        overs_limit_balls = _overs_to_balls(info.get("overs_limit")) if info.get("overs_limit") else 0
-        for index, club_id in enumerate(ids):
-            row = tables.get(group_of.get(club_id, ""), {}).get(club_id)
-            if row is None:
-                continue
-            mine, theirs = team_names[index], team_names[1 - index]
-            row["played"] += 1
-            if outcome[0] == "win":
-                won = helpers._same_side_name(outcome[1], mine) and not helpers._same_side_name(outcome[1], theirs)
-                row["won" if won else "lost"] += 1
-                row["points"] += 2 if won else 0
-            else:
-                row["tied" if outcome[0] == "tie" else "no_result"] += 1
-                row["points"] += 1
-            if outcome[0] == "nr":
-                continue  # no-result games don't count toward net run rate
-            figures = []
-            for side_name in (mine, theirs):
-                side = info["sides"].get(side_name) or {}
-                balls = _overs_to_balls(side.get("overs"))
-                if str(side.get("wickets") or "") == "10" and overs_limit_balls:
-                    balls = overs_limit_balls  # all out: counted as batting the full overs (usual NRR rule)
-                figures.append((side.get("runs"), balls))
-            # only when both innings have runs and overs (a card with one innings would skew NRR)
-            if all(runs is not None and balls for runs, balls in figures):
-                row["runs_for"] += int(figures[0][0])
-                row["balls_for"] += figures[0][1]
-                row["runs_against"] += int(figures[1][0])
-                row["balls_against"] += figures[1][1]
+        if kind == "win" and not winner:
+            continue
+        results.append({"club_ids": ids, "kind": kind, "winner": winner,
+                        "sides": [info["sides"].get(team_names[0]), info["sides"].get(team_names[1])]})
+    counting = settings or {"overs": 0, "points_win": 0, "points_tie": 0, "points_no_result": 0, "points_loss": 0,
+                            "points_walkover_win": 0, "points_walkover_loss": 0, "tie_breakers": [], "nrr_all_out_full_overs": False}
     groups_out = []
     for group in league["groups"]:
-        rows = list(tables[group["id"]].values())
-        for row in rows:
-            rate_for = row["runs_for"] * 6 / row["balls_for"] if row["balls_for"] else 0
-            rate_against = row["runs_against"] * 6 / row["balls_against"] if row["balls_against"] else 0
-            row["nrr"] = round(rate_for - rate_against, 3) if (row["balls_for"] or row["balls_against"]) else None
-        rows.sort(key=lambda row: (-row["points"], -(row["nrr"] if row["nrr"] is not None else -99), -row["won"], row["club_name"].casefold()))
+        rows = league_engine.standings(group["club_ids"], names, results, counting)
+        if not settings:
+            for row in rows:
+                row["points"], row["nrr"] = None, None
+            rows.sort(key=lambda row: (-row["won"], row["club_name"].casefold()))
         groups_out.append({"id": group["id"], "name": group["name"], "standings": rows})
     matches.sort(key=lambda item: item["date"] or "", reverse=True)
-    return {"id": league["id"], "name": league["name"], "season": league.get("season") or "", "groups": groups_out, "matches": matches}
+    rule_text = (
+        f"Points: win {settings['points_win']}, tie {settings['points_tie']}, no result {settings['points_no_result']}, loss {settings['points_loss']}, "
+        f"walkover win {settings['points_walkover_win']} / loss {settings['points_walkover_loss']}; level on points: "
+        + ", then ".join(league_engine.TIE_BREAKERS[key].lower() for key in settings["tie_breakers"]) + "."
+    ) if settings else "The league admin has not set this league's rules yet."
+    return {"id": league["id"], "name": league["name"], "season": league.get("season") or "", "groups": groups_out, "matches": matches,
+            "rules_set": bool(settings), "points_rule_text": rule_text}
 
 
 def _league_actor(user_row: sqlite3.Row) -> str:
@@ -14203,11 +14221,12 @@ def leagues_page() -> FileResponse:
 
 
 @app.get("/api/leagues")
-def list_leagues() -> dict[str, Any]:
+def list_leagues(request: Request, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
     store = load_store()
     with _league_db() as connection:
         leagues = _league_rows(connection)
-    return {"leagues": [_league_payload(store, league) for league in leagues]}
+    user_row = _league_user(_auth_token_from_request(request, x_auth_token))
+    return {"leagues": [_league_full(store, league, user_row) for league in leagues], "signed_in": bool(user_row), "is_superadmin": _is_superadmin_user(user_row)}
 
 
 @app.get("/api/leagues/choices")
@@ -14219,7 +14238,8 @@ def league_choices(club_id: str = "") -> dict[str, Any]:
     for league in leagues:
         if club_id and not any(club_id in group["club_ids"] for group in league["groups"]):
             continue
-        out.append({"id": league["id"], "name": league["name"], "season": league.get("season") or ""})
+        settings = _league_context(league["id"])["settings"] or {}
+        out.append({"id": league["id"], "name": league["name"], "season": league.get("season") or "", "overs": settings.get("overs")})
     return {"leagues": out}
 
 
@@ -14260,6 +14280,8 @@ def delete_league(league_id: str, x_auth_token: str | None = Header(default=None
             connection.execute("DELETE FROM league_group_teams WHERE group_id = ?", (group_id,))
         connection.execute("DELETE FROM league_groups WHERE league_id = ?", (league_id,))
         connection.execute("DELETE FROM league_matches WHERE league_id = ?", (league_id,))
+        for table in ("league_settings", "league_state", "league_admins", "league_squads", "league_playoffs", "league_results", "league_exceptions"):
+            connection.execute(f"DELETE FROM {table} WHERE league_id = ?", (league_id,))
         if not connection.execute("DELETE FROM leagues WHERE id = ?", (league_id,)).rowcount:
             raise HTTPException(status_code=404, detail="League not found.")
     _audit_event("league.delete", "league", league_id, actor=user_row, source="api")
@@ -14268,7 +14290,8 @@ def delete_league(league_id: str, x_auth_token: str | None = Header(default=None
 
 @app.post("/api/leagues/{league_id}/groups")
 def add_league_group(league_id: str, request: LeagueGroupRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
-    _require_superadmin(x_auth_token)
+    _require_league_manager(x_auth_token, league_id)
+    _league_require_setup(league_id, "add groups")
     with _league_db() as connection:
         if not connection.execute("SELECT 1 FROM leagues WHERE id = ?", (league_id,)).fetchone():
             raise HTTPException(status_code=404, detail="League not found.")
@@ -14287,7 +14310,9 @@ def add_league_group(league_id: str, request: LeagueGroupRequest, x_auth_token: 
 
 @app.delete("/api/leagues/groups/{group_id}")
 def delete_league_group(group_id: str, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
-    _require_superadmin(x_auth_token)
+    league_id = _league_of_group(group_id)
+    _require_league_manager(x_auth_token, league_id)
+    _league_require_setup(league_id, "remove groups")
     with _league_db() as connection:
         connection.execute("DELETE FROM league_group_teams WHERE group_id = ?", (group_id,))
         if not connection.execute("DELETE FROM league_groups WHERE id = ?", (group_id,)).rowcount:
@@ -14297,7 +14322,9 @@ def delete_league_group(group_id: str, x_auth_token: str | None = Header(default
 
 @app.post("/api/leagues/groups/{group_id}/teams")
 def add_league_team(group_id: str, request: LeagueTeamRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
-    _require_superadmin(x_auth_token)
+    league_id = _league_of_group(group_id)
+    _require_league_manager(x_auth_token, league_id)
+    _league_require_setup(league_id, "add teams")
     store = load_store()
     club = next((item for item in store.get("clubs", []) or [] if str(item.get("id") or "") == request.club_id), None)
     if not club:
@@ -14318,9 +14345,12 @@ def add_league_team(group_id: str, request: LeagueTeamRequest, x_auth_token: str
 
 @app.delete("/api/leagues/groups/{group_id}/teams/{club_id}")
 def remove_league_team(group_id: str, club_id: str, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
-    _require_superadmin(x_auth_token)
+    league_id = _league_of_group(group_id)
+    _require_league_manager(x_auth_token, league_id)
+    _league_require_setup(league_id, "take teams out")
     with _league_db() as connection:
         connection.execute("DELETE FROM league_group_teams WHERE group_id = ? AND club_id = ?", (group_id, club_id))
+        connection.execute("DELETE FROM league_squads WHERE league_id = ? AND club_id = ?", (league_id, club_id))
     return {"message": "Team removed from the group."}
 
 
@@ -14349,7 +14379,7 @@ def _check_league_for_club(league_id: str, club_id: str) -> None:
 
 @app.post("/api/leagues/{league_id}/matches")
 def add_league_match(league_id: str, request: LeagueMatchRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
-    user_row, _ = _require_superadmin(x_auth_token)
+    user_row = _require_league_manager(x_auth_token, league_id)
     if not _league_match_info(load_store(), request.match_ref):
         raise HTTPException(status_code=404, detail="Match not found.")
     _link_match_to_league(league_id, request.match_ref, _league_actor(user_row))
@@ -14358,7 +14388,7 @@ def add_league_match(league_id: str, request: LeagueMatchRequest, x_auth_token: 
 
 @app.delete("/api/leagues/{league_id}/matches/{match_ref}")
 def remove_league_match(league_id: str, match_ref: str, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
-    _require_superadmin(x_auth_token)
+    _require_league_manager(x_auth_token, league_id)
     with _league_db() as connection:
         connection.execute("DELETE FROM league_matches WHERE league_id = ? AND match_ref = ?", (league_id, match_ref))
     return {"message": "Match taken out of the league (the match itself is not deleted)."}
@@ -14366,8 +14396,8 @@ def remove_league_match(league_id: str, match_ref: str, x_auth_token: str | None
 
 @app.get("/api/leagues/{league_id}/candidates")
 def league_match_candidates(league_id: str, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
-    """Played matches between two of the league's teams that aren't in any league yet (superadmin 'Add a played match')."""
-    _require_superadmin(x_auth_token)
+    """Played matches between two of the league's teams that aren't in any league yet (league admin 'Add a played match')."""
+    _require_league_manager(x_auth_token, league_id)
     helpers = _store_helpers()
     store = load_store()
     with _league_db() as connection:
@@ -14407,6 +14437,758 @@ def league_match_candidates(league_id: str, x_auth_token: str | None = Header(de
             out.append({"ref": ref, "date": info["date"], "label": f"{info['date'] or 'No date'} - {teams[0]} v {teams[1]}"})
     out.sort(key=lambda item: item["date"] or "", reverse=True)
     return {"matches": out[:200]}
+
+
+def _league_of_group(group_id: str) -> str:
+    with _league_db() as connection:
+        row = connection.execute("SELECT league_id FROM league_groups WHERE id = ?", (group_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Group not found.")
+    return str(row["league_id"])
+
+
+def _league_require_setup(league_id: str, action: str) -> None:
+    if _league_status(_league_context(league_id)) != "setup":
+        raise HTTPException(status_code=400, detail=f"The league has started - you can't {action} now.")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# League rules, admins, squads, playoffs, stats. Dec 27 2026 (Amit: "Let's do it and not hard code any value. Each
+# league admin should setup these before he initiates the league."). Every rule is the league's own (league_engine.
+# validate_settings: nothing has a default). A league goes Setting up -> Active -> Playoffs -> Completed:
+#   - the superadmin creates it and names its league admins (any signed-in user; rights only for that league);
+#   - a league admin saves the rules, puts clubs in groups and approves squads (club admins / captains fill their own
+#     squad until the registration deadline while the league is being set up);
+#   - Start league checks the rules, at least two teams, every squad's size and one captain per team;
+#   - Generate fixtures makes the round robin; results come from the scorecards (walkover / abandoned can be recorded);
+#   - Start playoffs builds the bracket the league chose from the confirmed table; each playoff game is linked or
+#     created; a player needs the league's number of league games to play a playoff (league admin exceptions with a
+#     reason, if the rules allow); the final's winner is champion.
+# README "League rules, squads, playoffs and stats".
+# ---------------------------------------------------------------------------------------------------------------
+_LEAGUE_STATUSES = {"setup": "Setting up", "active": "Active", "playoffs": "Playoffs", "completed": "Completed"}
+
+
+def _league_v2_tables(connection: sqlite3.Connection) -> None:
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS league_settings (
+            league_id TEXT PRIMARY KEY, settings_json TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS league_state (
+            league_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'setup', started_at TEXT NOT NULL DEFAULT '',
+            champion_club_id TEXT NOT NULL DEFAULT '', runner_up_club_id TEXT NOT NULL DEFAULT '', completed_at TEXT NOT NULL DEFAULT '',
+            player_of_series TEXT NOT NULL DEFAULT '', player_of_series_note TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS league_admins (
+            league_id TEXT NOT NULL, user_id INTEGER NOT NULL, added_at TEXT NOT NULL DEFAULT '', added_by TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (league_id, user_id));
+        CREATE TABLE IF NOT EXISTS league_squads (
+            league_id TEXT NOT NULL, club_id TEXT NOT NULL, member_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'player',
+            added_at TEXT NOT NULL DEFAULT '', added_by TEXT NOT NULL DEFAULT '', PRIMARY KEY (league_id, member_id));
+        CREATE TABLE IF NOT EXISTS league_playoffs (
+            league_id TEXT NOT NULL, stage TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, plan_json TEXT NOT NULL,
+            match_ref TEXT NOT NULL DEFAULT '', PRIMARY KEY (league_id, stage));
+        CREATE TABLE IF NOT EXISTS league_results (
+            match_ref TEXT PRIMARY KEY, league_id TEXT NOT NULL, kind TEXT NOT NULL, winner_club_id TEXT NOT NULL DEFAULT '',
+            reason TEXT NOT NULL DEFAULT '', set_by TEXT NOT NULL DEFAULT '', set_at TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS league_exceptions (
+            league_id TEXT NOT NULL, member_id TEXT NOT NULL, reason TEXT NOT NULL, set_by TEXT NOT NULL DEFAULT '',
+            set_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (league_id, member_id));
+        """
+    )
+
+
+def _league_context(league_id: str) -> dict[str, Any]:
+    with _league_db() as connection:
+        row = connection.execute("SELECT * FROM league_settings WHERE league_id = ?", (league_id,)).fetchone()
+        settings = None
+        if row:
+            try:
+                settings = json.loads(row["settings_json"] or "{}")
+            except ValueError:
+                settings = None
+        state = connection.execute("SELECT * FROM league_state WHERE league_id = ?", (league_id,)).fetchone()
+        playoffs = [dict(item) | {"plan": json.loads(item["plan_json"] or "{}")} for item in connection.execute("SELECT * FROM league_playoffs WHERE league_id = ? ORDER BY position", (league_id,))]
+        overrides = {item["match_ref"]: dict(item) for item in connection.execute("SELECT * FROM league_results WHERE league_id = ?", (league_id,))}
+        squads = [dict(item) for item in connection.execute("SELECT * FROM league_squads WHERE league_id = ? ORDER BY club_id, role, added_at", (league_id,))]
+        admins = [dict(item) for item in connection.execute(
+            "SELECT a.user_id, u.display_name FROM league_admins a LEFT JOIN app_users u ON u.id = a.user_id WHERE a.league_id = ? ORDER BY a.added_at", (league_id,))]
+        exceptions = {item["member_id"]: dict(item) for item in connection.execute("SELECT * FROM league_exceptions WHERE league_id = ?", (league_id,))}
+    return {"settings": settings, "settings_version": int(row["version"]) if row else 0, "state": dict(state) if state else {"status": "setup"},
+            "playoffs": playoffs, "overrides": overrides, "squads": squads, "admins": admins, "exceptions": exceptions}
+
+
+def _league_user(token: str | None) -> sqlite3.Row | None:
+    if not token:
+        return None
+    try:
+        user_row, _ = _auth_user_from_token(token, touch=False)
+        return user_row
+    except HTTPException:
+        return None
+
+
+def _is_superadmin_user(user_row: sqlite3.Row | None) -> bool:
+    return bool(user_row) and (str(user_row["role"] or "") == "superadmin" or "superadmin" in _user_role_names(user_row, str(user_row["primary_club_id"] or "")))
+
+
+def _league_can_manage(user_row: sqlite3.Row | None, league_id: str) -> bool:
+    if not user_row:
+        return False
+    if _is_superadmin_user(user_row):
+        return True
+    with _league_db() as connection:
+        return bool(connection.execute("SELECT 1 FROM league_admins WHERE league_id = ? AND user_id = ?", (league_id, int(user_row["id"]))).fetchone())
+
+
+def _require_league_manager(token: str | None, league_id: str) -> sqlite3.Row:
+    user_row = _league_user(token)
+    if not user_row:
+        raise HTTPException(status_code=401, detail="Sign in first.")
+    with _league_db() as connection:
+        if not connection.execute("SELECT 1 FROM leagues WHERE id = ?", (league_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="League not found.")
+    if not _league_can_manage(user_row, league_id):
+        raise HTTPException(status_code=403, detail="Only this league's admins (or the superadmin) can do this.")
+    return user_row
+
+
+def _league_squad_clubs(user_row: sqlite3.Row | None, league: dict[str, Any], context: dict[str, Any]) -> list[str]:
+    """Clubs whose squad this person may fill: a league admin any; a club admin / captain his own club's, while the
+    league is being set up and before the registration deadline."""
+    if not user_row:
+        return []
+    club_ids = [club_id for group in league["groups"] for club_id in group["club_ids"]]
+    if context["state"].get("status") == "completed":
+        return []  # a finished league's squads are history
+    if _league_can_manage(user_row, league["id"]):
+        return club_ids
+    settings = context.get("settings") or {}
+    if context["state"].get("status", "setup") != "setup" or not settings or datetime.now(ZoneInfo(APP_TIMEZONE)).date().isoformat() > settings.get("registration_deadline", ""):
+        return []
+    return [club_id for club_id in club_ids if int(user_row["id"]) in _club_leader_user_ids(club_id)]  # club admin / captain OF that club
+
+
+def _league_status(context: dict[str, Any]) -> str:
+    return str((context.get("state") or {}).get("status") or "setup")
+
+
+def _league_set_state(league_id: str, **values: Any) -> None:
+    with _league_db() as connection:
+        connection.execute("INSERT OR IGNORE INTO league_state (league_id) VALUES (?)", (league_id,))
+        for key, value in values.items():
+            connection.execute(f"UPDATE league_state SET {key} = ? WHERE league_id = ?", (value, league_id))
+
+
+def _league_one(league_id: str) -> dict[str, Any]:
+    with _league_db() as connection:
+        leagues = _league_rows(connection, league_id)
+    if not leagues:
+        raise HTTPException(status_code=404, detail="League not found.")
+    return leagues[0]
+
+
+def _league_member_index(store: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    index: dict[str, dict[str, Any]] = {}
+    for member in store.get("members", []) or []:
+        if isinstance(member, dict):
+            for key in (member.get("id"), member.get("player_id")):
+                if str(key or "").strip():
+                    index[str(key).strip()] = member
+    return index
+
+
+def _league_cards(store: dict[str, Any], refs: list[str]) -> list[dict[str, Any]]:
+    """The published scorecards behind league match refs ('a:<id>' / 'f:<id>'), players linked."""
+    cards = _public_scorecards(store)
+    by_id: dict[str, dict[str, Any]] = {}
+    for card in cards:
+        by_id[str(card.get("id") or "")] = card
+        for innings_id in card.get("innings_ids") or []:
+            by_id.setdefault(f"a-{innings_id}", card)
+    by_fixture = {str(card.get("fixture_id") or ""): card for card in cards if card.get("fixture_id")}
+    out, seen = [], set()
+    for ref in refs:
+        kind, _, ref_id = str(ref).partition(":")
+        card = by_id.get(f"{kind}-{ref_id}")
+        if card is None and kind == "f":
+            card = by_fixture.get(ref_id)
+        if card is None or id(card) in seen:
+            continue
+        seen.add(id(card))
+        _link_card_players(store, card)
+        out.append(card)
+    return out
+
+
+def _league_stats(store: dict[str, Any], payload: dict[str, Any], stages: set[str] | None = None) -> dict[str, dict[str, Any]]:
+    refs = [match["ref"] for match in payload["matches"] if match["result"] not in {"Result not in yet", "Scorecard waiting for approval"} and not match.get("override")
+            and (stages is None or match.get("stage", "league") in stages)]
+    members = _league_member_index(store)
+    cards = []
+    for card in _league_cards(store, refs):
+        mom = _member_for_card_name(store, card.get("man_of_match"), None) if card.get("man_of_match") else None
+        cards.append(dict(card, man_of_match_key=_member_public_key(mom) if mom else ""))
+
+    def key_for_name(name: str, team: str) -> str:
+        member = _member_for_card_name(store, name, team)
+        return _member_public_key(member) if member else ""
+
+    return league_engine.player_stats(cards, key_for_name, lambda key: str((members.get(key) or {}).get("name") or ""))
+
+
+def _league_full(store: dict[str, Any], league: dict[str, Any], user_row: sqlite3.Row | None) -> dict[str, Any]:
+    context = _league_context(league["id"])
+    payload = _league_payload(store, league, context)
+    settings = context["settings"]
+    status = _league_status(context)
+    clubs_by_id = {str(club.get("id") or ""): club for club in store.get("clubs", []) or []}
+    members = _league_member_index(store)
+    name_of = lambda club_id: str((clubs_by_id.get(club_id) or {}).get("name") or club_id)
+    # squads
+    squads: dict[str, list[dict[str, Any]]] = {club_id: [] for group in league["groups"] for club_id in group["club_ids"]}
+    for row in context["squads"]:
+        member = members.get(row["member_id"]) or {}
+        squads.setdefault(row["club_id"], []).append({"member_id": row["member_id"], "player_id": str(member.get("player_id") or ""),
+                                                      "name": str(member.get("full_name") or member.get("name") or row["member_id"]), "role": row["role"]})
+    # playoffs
+    winners: dict[str, str] = {}
+    matches_by_ref = {match["ref"]: match for match in payload["matches"]}
+    plan = []
+    for slot in context["playoffs"]:
+        plan.append({"stage": slot["stage"], "home": slot["plan"].get("home"), "away": slot["plan"].get("away")})
+        match = matches_by_ref.get(slot["match_ref"]) or next((item for item in payload["matches"] if item.get("stage") == slot["stage"]), None)
+        if match and match.get("winner_club_id") and match.get("kind") in {"win", "walkover"}:
+            winners[slot["stage"]] = match["winner_club_id"]
+    bracket = league_engine.resolve_playoffs(plan, winners) if plan else []
+    for item in bracket:
+        slot = next(slot for slot in context["playoffs"] if slot["stage"] == item["stage"])
+        match = matches_by_ref.get(slot["match_ref"]) or next((m for m in payload["matches"] if m.get("stage") == item["stage"]), None)
+        item.update({"label": league_engine.STAGE_LABELS.get(item["stage"], item["stage"]), "team_names": [name_of(team) if team else "To be decided" for team in item["teams"]], "match_ref": slot["match_ref"],
+                     "result": (match or {}).get("result", ""), "url": (match or {}).get("url", ""), "date": (match or {}).get("date", ""),
+                     "winner_name": name_of(item["winner"]) if item.get("winner") else ""})
+    champion = context["state"].get("champion_club_id") or ""
+    runner_up = context["state"].get("runner_up_club_id") or ""
+    final = next((item for item in bracket if item["stage"] == "final"), None)
+    if final and final.get("winner") and status != "completed":
+        champion = final["winner"]
+        runner_up = next((team for team in final["teams"] if team != champion), "")
+        _league_set_state(league["id"], status="completed", champion_club_id=champion, runner_up_club_id=runner_up, completed_at=now_iso())
+        _audit_event("league.champion", "league", league["id"], details={"champion": name_of(champion), "runner_up": name_of(runner_up)}, source="api")
+        status = "completed"
+    # stats and awards
+    leaderboards = []
+    if settings:
+        try:
+            leaderboards = league_engine.leaderboards(_league_stats(store, payload), settings)
+        except Exception:
+            logger.exception("League stats failed. league=%s", league["id"])
+    pos_key = context["state"].get("player_of_series") or ""
+    pos_member = members.get(pos_key) or {}
+    can_manage = _league_can_manage(user_row, league["id"])
+    checklist = _league_checklist(league, context, squads) if status == "setup" else []
+    return payload | {
+        "status": status, "status_label": _LEAGUE_STATUSES.get(status, status), "settings": settings, "settings_version": context["settings_version"],
+        "squads": squads, "playoffs": bracket, "champion": {"club_id": champion, "name": name_of(champion)} if champion else None,
+        "runner_up": {"club_id": runner_up, "name": name_of(runner_up)} if runner_up else None,
+        "player_of_series": {"key": pos_key, "name": str(pos_member.get("full_name") or pos_member.get("name") or pos_key), "note": context["state"].get("player_of_series_note") or ""} if pos_key else None,
+        "leaderboards": leaderboards, "admins": [{"user_id": admin["user_id"], "name": admin["display_name"] or f"User {admin['user_id']}"} for admin in context["admins"]] if can_manage else [],
+        "can_manage": can_manage, "is_superadmin": _is_superadmin_user(user_row), "squad_clubs": _league_squad_clubs(user_row, league, context),
+        "checklist": checklist, "ready_to_start": bool(checklist) and all(item["ok"] for item in checklist),
+        "exceptions": [{"member_id": key, "reason": row["reason"]} for key, row in context["exceptions"].items()] if can_manage else [],
+    }
+
+
+def _league_checklist(league: dict[str, Any], context: dict[str, Any], squads: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    settings = context["settings"]
+    teams = [club_id for group in league["groups"] for club_id in group["club_ids"]]
+    items = [{"ok": bool(settings), "text": "League rules saved"}, {"ok": len(teams) >= 2, "text": f"At least 2 teams in groups ({len(teams)} now)"}]
+    if settings:
+        short = [club_id for club_id in teams if not (settings["squad_min"] <= len(squads.get(club_id, [])) <= settings["squad_max"])]
+        no_captain = [club_id for club_id in teams if sum(1 for player in squads.get(club_id, []) if player["role"] == "captain") != 1]
+        items.append({"ok": bool(teams) and not short, "text": f"Every squad has {settings['squad_min']}-{settings['squad_max']} players" + (f" ({len(short)} team(s) not yet)" if short else "")})
+        items.append({"ok": bool(teams) and not no_captain, "text": "Every team has one captain" + (f" ({len(no_captain)} team(s) not yet)" if no_captain else "")})
+    return items
+
+
+class LeagueSettingsRequest(BaseModel):
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class LeagueAdminRequest(BaseModel):
+    user_id: int = 0
+
+
+class LeagueSquadRequest(BaseModel):
+    member_id: str = ""
+    role: str = "player"
+    move: bool = False
+
+
+class LeagueResultRequest(BaseModel):
+    match_ref: str = ""
+    kind: str = ""  # walkover | abandoned | clear
+    winner_club_id: str = ""
+    reason: str = ""
+
+
+class LeagueFixturesRequest(BaseModel):
+    first_date: str = ""
+    days_between: int = 0
+    scheduled_time: str = ""
+    venue: str = ""
+    notify: bool = False
+
+
+class LeaguePlayoffMatchRequest(BaseModel):
+    match_ref: str = ""
+    date: str = ""
+    scheduled_time: str = ""
+    venue: str = ""
+
+
+class LeagueExceptionRequest(BaseModel):
+    member_id: str = ""
+    reason: str = ""
+
+
+class LeaguePlayerOfSeriesRequest(BaseModel):
+    member_id: str = ""
+    note: str = ""
+
+
+@app.get("/api/leagues/{league_id}")
+def league_detail(league_id: str, request: Request, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    league = _league_one(league_id)
+    return _league_full(load_store(), league, _league_user(_auth_token_from_request(request, x_auth_token)))
+
+
+@app.get("/api/leagues-options")
+def league_options() -> dict[str, Any]:
+    """The choices for the rules form (labels only - no values are filled in for the admin)."""
+    return {"formats": [{"id": key, "label": key, "suggested_overs": overs} for key, overs in league_engine.FORMATS.items()],
+            "tie_breakers": [{"id": key, "label": label} for key, label in league_engine.TIE_BREAKERS.items()],
+            "playoff_formats": [{"id": key, "label": label} for key, label in league_engine.PLAYOFF_FORMATS.items()],
+            "transfer_rules": [{"id": key, "label": label} for key, label in league_engine.TRANSFER_RULES.items()]}
+
+
+@app.post("/api/leagues/{league_id}/settings")
+def save_league_settings(league_id: str, request: LeagueSettingsRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _require_league_manager(x_auth_token, league_id)
+    settings, problems = league_engine.validate_settings(request.settings)
+    if problems:
+        raise HTTPException(status_code=400, detail="Please fix: " + " ".join(problems))
+    context = _league_context(league_id)
+    old = context["settings"]
+    with _league_db() as connection:
+        connection.execute(
+            "INSERT INTO league_settings (league_id, settings_json, version, updated_at, updated_by) VALUES (?, ?, 1, ?, ?) "
+            "ON CONFLICT(league_id) DO UPDATE SET settings_json = excluded.settings_json, version = league_settings.version + 1, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+            (league_id, json.dumps(settings), now_iso(), _league_actor(user_row)),
+        )
+    changed = {key: {"from": (old or {}).get(key), "to": value} for key, value in settings.items() if (old or {}).get(key) != value}
+    _audit_event("league.rules", "league", league_id, actor=user_row, details={"status": _league_status(context), "changed": changed}, source="api")
+    return {"message": "League rules saved." if not old else f"League rules updated ({len(changed)} change(s) recorded)."}
+
+
+@app.get("/api/leagues/{league_id}/admin-search")
+def league_admin_search(league_id: str, q: str = "", x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    _require_superadmin(x_auth_token)
+    text = " ".join(str(q or "").split())
+    if len(text) < 2:
+        return {"users": []}
+    digits = "".join(ch for ch in text if ch.isdigit())
+    with _auth_connection() as connection:
+        rows = connection.execute(
+            "SELECT id, display_name, mobile, email FROM app_users WHERE lower(display_name) LIKE lower(?) OR lower(email) LIKE lower(?)"
+            + (" OR mobile LIKE ?" if len(digits) >= 4 else "") + " ORDER BY display_name LIMIT 15",
+            (f"%{text}%", f"%{text}%", *([f"%{digits}%"] if len(digits) >= 4 else [])),
+        ).fetchall()
+    return {"users": [{"user_id": row["id"], "name": row["display_name"] or "User", "hint": (str(row["mobile"] or "")[-4:] and f"mobile ...{str(row['mobile'])[-4:]}") or ""} for row in rows]}
+
+
+@app.post("/api/leagues/{league_id}/admins")
+def add_league_admin(league_id: str, request: LeagueAdminRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row, _ = _require_superadmin(x_auth_token)
+    _league_one(league_id)
+    with _auth_connection() as connection:
+        person = connection.execute("SELECT id, display_name FROM app_users WHERE id = ?", (int(request.user_id or 0),)).fetchone()
+    if not person:
+        raise HTTPException(status_code=404, detail="User not found.")
+    with _league_db() as connection:
+        connection.execute("INSERT OR IGNORE INTO league_admins (league_id, user_id, added_at, added_by) VALUES (?, ?, ?, ?)", (league_id, int(person["id"]), now_iso(), _league_actor(user_row)))
+    _audit_event("league.admin_add", "league", league_id, actor=user_row, details={"user_id": int(person["id"]), "name": person["display_name"]}, source="api")
+    return {"message": f"{person['display_name'] or 'User'} is now a league admin of this league."}
+
+
+@app.delete("/api/leagues/{league_id}/admins/{user_id}")
+def remove_league_admin(league_id: str, user_id: int, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row, _ = _require_superadmin(x_auth_token)
+    with _league_db() as connection:
+        connection.execute("DELETE FROM league_admins WHERE league_id = ? AND user_id = ?", (league_id, int(user_id)))
+    _audit_event("league.admin_remove", "league", league_id, actor=user_row, details={"user_id": int(user_id)}, source="api")
+    return {"message": "League admin removed."}
+
+
+@app.get("/api/leagues/{league_id}/squads/{club_id}/candidates")
+def league_squad_candidates(league_id: str, club_id: str, request: Request, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _league_user(_auth_token_from_request(request, x_auth_token))
+    league = _league_one(league_id)
+    context = _league_context(league_id)
+    if club_id not in _league_squad_clubs(user_row, league, context):
+        raise HTTPException(status_code=403, detail="You can't change this team's squad.")
+    store = load_store()
+    taken = {row["member_id"]: row["club_id"] for row in context["squads"]}
+    clubs_by_id = {str(club.get("id") or ""): club for club in store.get("clubs", []) or []}
+    out = []
+    for member in sorted(_club_roster(store, club_id), key=lambda item: str(item.get("name") or "").casefold()):
+        member_id = str(member.get("id") or "")
+        other = taken.get(member_id)
+        out.append({"member_id": member_id, "player_id": str(member.get("player_id") or ""), "name": str(member.get("full_name") or member.get("name") or ""),
+                    "in_squad": other == club_id, "other_team": str((clubs_by_id.get(other) or {}).get("name") or "") if other and other != club_id else ""})
+    return {"players": out}
+
+
+@app.post("/api/leagues/{league_id}/squads/{club_id}")
+def add_league_squad_player(league_id: str, club_id: str, request: LeagueSquadRequest, http_request: Request, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _league_user(_auth_token_from_request(http_request, x_auth_token))
+    if not user_row:
+        raise HTTPException(status_code=401, detail="Sign in first.")
+    league = _league_one(league_id)
+    context = _league_context(league_id)
+    settings = context["settings"]
+    if club_id not in _league_squad_clubs(user_row, league, context):  # who may, first - then whether the league is ready
+        raise HTTPException(status_code=403, detail="You can't change this team's squad (only the league admin can after the registration deadline or once the league has started).")
+    if not settings:
+        raise HTTPException(status_code=400, detail="The league admin sets the league rules (squad sizes) first.")
+    role = request.role if request.role in {"player", "captain", "vice_captain"} else ""
+    if not role:
+        raise HTTPException(status_code=400, detail="Role must be player, captain or vice-captain.")
+    store = load_store()
+    member = _league_member_index(store).get(str(request.member_id or "").strip())
+    if not member:
+        raise HTTPException(status_code=404, detail="Player not found. Use his Player ID.")
+    member_id = str(member.get("id") or "")
+    name = str(member.get("full_name") or member.get("name") or "Player")
+    current = next((row for row in context["squads"] if row["member_id"] == member_id), None)
+    manager = _league_can_manage(user_row, league_id)
+    today = datetime.now(ZoneInfo(APP_TIMEZONE)).date().isoformat()
+    if current and current["club_id"] != club_id:
+        clubs_by_id = {str(club.get("id") or ""): club for club in store.get("clubs", []) or []}
+        other = str((clubs_by_id.get(current["club_id"]) or {}).get("name") or current["club_id"])
+        if not request.move:
+            raise HTTPException(status_code=409, detail=f"{name} is already in {other}'s squad in this league (one team per player per league).")
+        if not manager:
+            raise HTTPException(status_code=403, detail="Only the league admin can move a player to another team.")
+        if settings["transfer_rule"] == "not_allowed" and _league_status(context) != "setup":
+            raise HTTPException(status_code=400, detail="This league doesn't allow transfers once it has started.")
+        if settings["transfer_rule"] == "before_deadline" and today > settings.get("transfer_deadline", ""):
+            raise HTTPException(status_code=400, detail=f"The transfer deadline ({settings.get('transfer_deadline')}) has passed.")
+    squad = [row for row in context["squads"] if row["club_id"] == club_id and row["member_id"] != member_id]
+    if len(squad) + 1 > settings["squad_max"]:
+        raise HTTPException(status_code=400, detail=f"This squad already has the most players the league allows ({settings['squad_max']}).")
+    with _league_db() as connection:
+        if role == "captain":
+            connection.execute("UPDATE league_squads SET role = 'player' WHERE league_id = ? AND club_id = ? AND role = 'captain'", (league_id, club_id))
+        if role == "vice_captain":
+            connection.execute("UPDATE league_squads SET role = 'player' WHERE league_id = ? AND club_id = ? AND role = 'vice_captain'", (league_id, club_id))
+        connection.execute(
+            "INSERT INTO league_squads (league_id, club_id, member_id, role, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(league_id, member_id) DO UPDATE SET club_id = excluded.club_id, role = excluded.role",
+            (league_id, club_id, member_id, role, now_iso(), _league_actor(user_row)),
+        )
+    if current and current["club_id"] != club_id:
+        _audit_event("league.transfer", "league", league_id, actor=user_row, details={"member_id": member_id, "name": name, "from": current["club_id"], "to": club_id}, source="api")
+        return {"message": f"{name} moved to this team (transfer recorded)."}
+    return {"message": f"{name} {'is the captain' if role == 'captain' else 'is the vice-captain' if role == 'vice_captain' else 'is in the squad'}."}
+
+
+@app.delete("/api/leagues/{league_id}/squads/{club_id}/{member_id}")
+def remove_league_squad_player(league_id: str, club_id: str, member_id: str, request: Request, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _league_user(_auth_token_from_request(request, x_auth_token))
+    league = _league_one(league_id)
+    context = _league_context(league_id)
+    if club_id not in _league_squad_clubs(user_row, league, context):
+        raise HTTPException(status_code=403, detail="You can't change this team's squad.")
+    with _league_db() as connection:
+        connection.execute("DELETE FROM league_squads WHERE league_id = ? AND club_id = ? AND member_id = ?", (league_id, club_id, member_id))
+    if _league_status(context) != "setup":
+        _audit_event("league.squad_remove", "league", league_id, actor=user_row, details={"member_id": member_id, "club_id": club_id}, source="api")
+    return {"message": "Player taken out of the squad."}
+
+
+@app.post("/api/leagues/{league_id}/start")
+def start_league(league_id: str, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _require_league_manager(x_auth_token, league_id)
+    store = load_store()
+    full = _league_full(store, _league_one(league_id), user_row)
+    if full["status"] != "setup":
+        raise HTTPException(status_code=400, detail="This league has already started.")
+    missing = [item["text"] for item in full["checklist"] if not item["ok"]]
+    if missing:
+        raise HTTPException(status_code=400, detail="Not ready to start yet: " + "; ".join(missing) + ".")
+    _league_set_state(league_id, status="active", started_at=now_iso())
+    _audit_event("league.start", "league", league_id, actor=user_row, source="api")
+    return {"message": "League started. Generate the fixtures or add matches."}
+
+
+def _league_new_fixture(store: dict[str, Any], home: dict[str, Any], away: dict[str, Any], day: str, time_text: str, venue: str, overs: int, user_row: sqlite3.Row, match_type: str) -> dict[str, Any]:
+    """A fixture made by the league (same shape as Add fixture's). It belongs to the home club."""
+    club_name = str(home.get("name") or home.get("short_name") or "Club").strip()
+    short = str(home.get("short_name") or club_name).strip()
+    created = now_iso()
+    try:
+        label = date.fromisoformat(day).strftime("%a %d %b %Y")
+    except ValueError:
+        label = day
+    fixture = {
+        "id": str(uuid.uuid4())[:8], "club_id": home.get("id", ""), "club_name": club_name, "club_short_name": short,
+        "season_year": day[:4], "season": f"{day[:4]} Season", "date": day, "date_label": label,
+        "opponent": str(away.get("name") or ""), "visiting_team": str(away.get("name") or ""), "heartlake_captain": "",
+        "availability_seed": [], "availability_statuses": {}, "availability_notes": {}, "heartlake_score": "", "opponent_score": "",
+        "result": "TBD", "status": "Scheduled", "commentary": [], "created_at": created, "updated_at": created,
+        "details": {"venue": venue, "match_type": match_type, "scheduled_time": time_text, "overs": str(overs), "toss_winner": "", "toss_decision": "",
+                    "weather": "", "umpires": "", "scorer": "", "whatsapp_thread": "", "notes": ""},
+        "scorecard": default_scorecard("TBD"), "performances": [],
+        "scorebook": default_match_scorebook({"club_name": club_name, "club_short_name": short, "opponent": str(away.get("name") or ""), "details": {"overs": str(overs)}}),
+    }
+    _touch_fixture_audit(fixture, user_row, created=True)
+    return fixture
+
+
+@app.post("/api/leagues/{league_id}/fixtures/generate")
+def generate_league_fixtures(league_id: str, request: LeagueFixturesRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _require_league_manager(x_auth_token, league_id)
+    league = _league_one(league_id)
+    context = _league_context(league_id)
+    settings = context["settings"]
+    if _league_status(context) != "active":
+        raise HTTPException(status_code=400, detail="Start the league first (fixtures are made for an active league).")
+    first = league_engine._as_date(request.first_date)
+    if not first:
+        raise HTTPException(status_code=400, detail="Enter the date of the first round (YYYY-MM-DD).")
+    if not (1 <= int(request.days_between or 0) <= 60):
+        raise HTTPException(status_code=400, detail="Enter the days between rounds (1 to 60).")
+    store = load_store()
+    clubs_by_id = {str(club.get("id") or ""): club for club in store.get("clubs", []) or []}
+    payload = _league_payload(store, league, context)
+    already: dict[frozenset[str], int] = {}
+    for match in payload["matches"]:
+        if match.get("stage", "league") == "league" and len(match["club_ids"]) == 2 and all(match["club_ids"]):
+            pair = frozenset(match["club_ids"])
+            already[pair] = already.get(pair, 0) + 1
+    made = []
+    for group in league["groups"]:
+        schedule = league_engine.round_robin(group["club_ids"], settings["rounds"])
+        for round_index, pairs in enumerate(schedule):
+            day = (date.fromisoformat(first) + timedelta(days=round_index * int(request.days_between))).isoformat()
+            for home_id, away_id in pairs:
+                pair = frozenset((home_id, away_id))
+                if already.get(pair, 0) > 0:
+                    already[pair] -= 1  # this meeting is already in the league
+                    continue
+                home, away = clubs_by_id.get(home_id), clubs_by_id.get(away_id)
+                if not home or not away:
+                    continue
+                made.append(_league_new_fixture(store, home, away, day, request.scheduled_time.strip(), request.venue.strip(), settings["overs"], user_row, f"League: {league['name']}"))
+    if made:
+        store.setdefault("fixtures", []).extend(made)
+        save_store(store)
+        for fixture in made:
+            _link_match_to_league(league_id, f"f:{fixture['id']}", _league_actor(user_row))
+            if request.notify:
+                _announce_new_fixture(fixture)
+    _audit_event("league.fixtures", "league", league_id, actor=user_row, details={"made": len(made), "first_date": first, "days_between": request.days_between}, source="api")
+    return {"message": f"{len(made)} fixture(s) made." if made else "Every team already has its league fixtures - nothing new to make.", "made": len(made)}
+
+
+@app.post("/api/leagues/{league_id}/results")
+def set_league_result(league_id: str, request: LeagueResultRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _require_league_manager(x_auth_token, league_id)
+    league = _league_one(league_id)
+    if request.match_ref not in league["match_refs"] and not any(slot["match_ref"] == request.match_ref for slot in _league_context(league_id)["playoffs"]):
+        raise HTTPException(status_code=404, detail="That match isn't in this league.")
+    with _league_db() as connection:
+        if request.kind == "clear":
+            connection.execute("DELETE FROM league_results WHERE match_ref = ?", (request.match_ref,))
+            message = "The scorecard's own result is used again."
+        elif request.kind in {"walkover", "abandoned"}:
+            info = _league_match_info(load_store(), request.match_ref) or {}
+            if request.kind == "walkover":
+                payload_match = next((m for m in _league_payload(load_store(), league)["matches"] if m["ref"] == request.match_ref), None)
+                if not payload_match or request.winner_club_id not in payload_match["club_ids"]:
+                    raise HTTPException(status_code=400, detail="Pick which of the two teams gets the walkover.")
+            if len(" ".join(str(request.reason or "").split())) < 3:
+                raise HTTPException(status_code=400, detail="Write the reason (it is kept in the league's history).")
+            connection.execute(
+                "INSERT INTO league_results (match_ref, league_id, kind, winner_club_id, reason, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(match_ref) DO UPDATE SET kind = excluded.kind, winner_club_id = excluded.winner_club_id, reason = excluded.reason, set_by = excluded.set_by, set_at = excluded.set_at",
+                (request.match_ref, league_id, request.kind, request.winner_club_id if request.kind == "walkover" else "", " ".join(request.reason.split())[:300], _league_actor(user_row), now_iso()),
+            )
+            message = "Walkover recorded." if request.kind == "walkover" else "Recorded as abandoned (no result)."
+        else:
+            raise HTTPException(status_code=400, detail="Choose walkover, abandoned or clear.")
+    _audit_event("league.result", "league", league_id, actor=user_row, details={"match_ref": request.match_ref, "kind": request.kind, "winner": request.winner_club_id, "reason": request.reason}, source="api")
+    return {"message": message}
+
+
+@app.post("/api/leagues/{league_id}/playoffs/start")
+def start_league_playoffs(league_id: str, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _require_league_manager(x_auth_token, league_id)
+    league = _league_one(league_id)
+    context = _league_context(league_id)
+    settings = context["settings"]
+    if _league_status(context) != "active":
+        raise HTTPException(status_code=400, detail="Playoffs start from an active league.")
+    if settings["playoff_format"] == "none":
+        raise HTTPException(status_code=400, detail="This league has no playoffs - use Finish league.")
+    payload = _league_payload(load_store(), league, context)
+    league_games = [match for match in payload["matches"] if match.get("stage", "league") == "league"]
+    open_games = [match for match in league_games if match["kind"] is None or (match["kind"] == "win" and not match.get("winner_club_id"))]
+    if not league_games:
+        raise HTTPException(status_code=400, detail="There are no league games yet.")
+    if open_games:
+        raise HTTPException(status_code=400, detail=f"{len(open_games)} league game(s) have no confirmed result yet (record a walkover / abandoned, or wait for the scorecard). Playoffs use confirmed results only.")
+    seeds = league_engine.playoff_seeds(payload["groups"], settings)
+    plan = league_engine.playoff_plan(settings["playoff_format"], seeds)
+    if not plan:
+        raise HTTPException(status_code=400, detail="Not enough teams for these playoffs.")
+    with _league_db() as connection:
+        connection.execute("DELETE FROM league_playoffs WHERE league_id = ?", (league_id,))
+        for position, slot in enumerate(plan):
+            connection.execute("INSERT INTO league_playoffs (league_id, stage, position, plan_json) VALUES (?, ?, ?, ?)",
+                               (league_id, slot["stage"], position, json.dumps({"home": slot["home"], "away": slot["away"]})))
+    _league_set_state(league_id, status="playoffs")
+    _audit_event("league.playoffs", "league", league_id, actor=user_row, details={"format": settings["playoff_format"], "seeds": seeds[:8]}, source="api")
+    return {"message": "Playoffs set from the final table. Add each playoff match when it's fixed."}
+
+
+@app.post("/api/leagues/{league_id}/playoffs/{stage}/match")
+def set_league_playoff_match(league_id: str, stage: str, request: LeaguePlayoffMatchRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _require_league_manager(x_auth_token, league_id)
+    store = load_store()
+    league = _league_one(league_id)
+    full = _league_full(store, league, user_row)
+    slot = next((item for item in full["playoffs"] if item["stage"] == stage), None)
+    if not slot:
+        raise HTTPException(status_code=404, detail="That playoff game isn't in this league.")
+    if None in slot["teams"]:
+        raise HTTPException(status_code=400, detail="Both teams of this game aren't known yet.")
+    clubs_by_id = {str(club.get("id") or ""): club for club in store.get("clubs", []) or []}
+    if request.match_ref:
+        info = _league_match_info(store, request.match_ref)
+        if not info:
+            raise HTTPException(status_code=404, detail="Match not found.")
+        helpers = _store_helpers()
+        teams = [name for name in info["teams"] if name]
+        if len(teams) != 2 or not all(any(helpers._team_is_club(name, clubs_by_id.get(team) or {}) for name in teams) for team in slot["teams"]):
+            raise HTTPException(status_code=400, detail=f"That match isn't {slot['team_names'][0]} v {slot['team_names'][1]}.")
+        ref = request.match_ref
+    else:
+        day = league_engine._as_date(request.date)
+        if not day:
+            raise HTTPException(status_code=400, detail="Enter the date of the game (YYYY-MM-DD).")
+        fixture = _league_new_fixture(store, clubs_by_id[slot["teams"][0]], clubs_by_id[slot["teams"][1]], day, request.scheduled_time.strip(), request.venue.strip(),
+                                      full["settings"]["overs"], user_row, f"{league['name']}: {league_engine.STAGE_LABELS.get(stage, stage)}")
+        store.setdefault("fixtures", []).append(fixture)
+        save_store(store)
+        ref = f"f:{fixture['id']}"
+    _link_match_to_league(league_id, ref, _league_actor(user_row))
+    with _league_db() as connection:
+        connection.execute("UPDATE league_playoffs SET match_ref = ? WHERE league_id = ? AND stage = ?", (ref, league_id, stage))
+    _audit_event("league.playoff_match", "league", league_id, actor=user_row, details={"stage": stage, "match_ref": ref}, source="api")
+    return {"message": f"{league_engine.STAGE_LABELS.get(stage, stage)}: match {'linked' if request.match_ref else 'made'}.", "match_ref": ref}
+
+
+@app.get("/api/leagues/{league_id}/eligibility")
+def league_eligibility(league_id: str, request: Request, stage: str = "", x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    """Who may play a playoff game: the league's number of league games actually played (on a scorecard - batted,
+    bowled, fielded or listed in the playing team), or an exception the league admin gave with a reason."""
+    user_row = _league_user(_auth_token_from_request(request, x_auth_token))
+    store = load_store()
+    league = _league_one(league_id)
+    full = _league_full(store, league, user_row)
+    if not (full["can_manage"] or (user_row and any(int(user_row["id"]) in _club_leader_user_ids(club_id) for group in league["groups"] for club_id in group["club_ids"]))):
+        raise HTTPException(status_code=403, detail="Only the league admin and the teams' captains / club admins can see this.")
+    settings = full["settings"]
+    if not settings:
+        raise HTTPException(status_code=400, detail="The league rules aren't set yet.")
+    stats = _league_stats(store, full, stages={"league"})
+    members = _league_member_index(store)
+    context = _league_context(league_id)
+    slot = next((item for item in full["playoffs"] if item["stage"] == stage), None)
+    clubs = [team for team in (slot["teams"] if slot else []) if team] or list(full["squads"])
+    teams = []
+    for club_id in clubs:
+        players = []
+        for player in full["squads"].get(club_id, []):
+            member = members.get(player["member_id"]) or {}
+            key = _member_public_key(member) if member else player["member_id"]
+            played = (stats.get(key) or {}).get("appearances", 0)
+            exception = context["exceptions"].get(player["member_id"])
+            players.append({"member_id": player["member_id"], "name": player["name"], "player_id": player["player_id"], "role": player["role"], "league_games": played,
+                            "eligible": played >= settings["playoff_min_matches"] or bool(exception), "exception": exception["reason"] if exception else ""})
+        teams.append({"club_id": club_id, "name": str(next((club.get("name") for club in store.get("clubs", []) if club.get("id") == club_id), club_id)), "players": players})
+    return {"needed": settings["playoff_min_matches"], "exceptions_allowed": settings["allow_eligibility_exceptions"], "stage": stage, "teams": teams}
+
+
+@app.post("/api/leagues/{league_id}/eligibility/exception")
+def add_league_exception(league_id: str, request: LeagueExceptionRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _require_league_manager(x_auth_token, league_id)
+    settings = _league_context(league_id)["settings"] or {}
+    if not settings.get("allow_eligibility_exceptions"):
+        raise HTTPException(status_code=400, detail="This league's rules don't allow exceptions.")
+    reason = " ".join(str(request.reason or "").split())
+    if len(reason) < 5:
+        raise HTTPException(status_code=400, detail="Write the reason for the exception.")
+    with _league_db() as connection:
+        if not connection.execute("SELECT 1 FROM league_squads WHERE league_id = ? AND member_id = ?", (league_id, request.member_id)).fetchone():
+            raise HTTPException(status_code=404, detail="That player isn't in a squad of this league.")
+        connection.execute("INSERT INTO league_exceptions (league_id, member_id, reason, set_by, set_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(league_id, member_id) DO UPDATE SET reason = excluded.reason, set_by = excluded.set_by, set_at = excluded.set_at",
+                           (league_id, request.member_id, reason[:300], _league_actor(user_row), now_iso()))
+    _audit_event("league.exception", "league", league_id, actor=user_row, details={"member_id": request.member_id, "reason": reason}, source="api")
+    return {"message": "Exception recorded."}
+
+
+@app.post("/api/leagues/{league_id}/player-of-series")
+def set_player_of_series(league_id: str, request: LeaguePlayerOfSeriesRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _require_league_manager(x_auth_token, league_id)
+    member = _league_member_index(load_store()).get(str(request.member_id or "").strip())
+    if not member:
+        raise HTTPException(status_code=404, detail="Player not found.")
+    key = _member_public_key(member)
+    _league_set_state(league_id, player_of_series=key, player_of_series_note=" ".join(str(request.note or "").split())[:200])
+    _audit_event("league.player_of_series", "league", league_id, actor=user_row, details={"player": key}, source="api")
+    return {"message": f"Player of the Series: {member.get('full_name') or member.get('name')}."}
+
+
+@app.post("/api/leagues/{league_id}/finish")
+def finish_league(league_id: str, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    """A league without playoffs: the top of the confirmed table is champion."""
+    user_row = _require_league_manager(x_auth_token, league_id)
+    league = _league_one(league_id)
+    context = _league_context(league_id)
+    if _league_status(context) != "active" or (context["settings"] or {}).get("playoff_format") != "none":
+        raise HTTPException(status_code=400, detail="Finish league is for an active league without playoffs.")
+    payload = _league_payload(load_store(), league, context)
+    open_games = [match for match in payload["matches"] if match["kind"] is None]
+    if open_games:
+        raise HTTPException(status_code=400, detail=f"{len(open_games)} game(s) have no confirmed result yet.")
+    seeds = league_engine.playoff_seeds(payload["groups"], context["settings"])
+    if not seeds:
+        raise HTTPException(status_code=400, detail="There is no table yet.")
+    _league_set_state(league_id, status="completed", champion_club_id=seeds[0], runner_up_club_id=seeds[1] if len(seeds) > 1 else "", completed_at=now_iso())
+    _audit_event("league.champion", "league", league_id, actor=user_row, details={"champion": seeds[0]}, source="api")
+    return {"message": "League finished - the champion is the top of the table."}
+
+
+@app.get("/api/leagues/{league_id}/stats")
+def league_player_stats(league_id: str) -> dict[str, Any]:
+    store = load_store()
+    league = _league_one(league_id)
+    payload = _league_payload(store, league)
+    rows = sorted(_league_stats(store, payload).values(), key=lambda item: (-item["runs"], -item["wickets"], item["name"].casefold()))
+    return {"players": [{key: value for key, value in row.items() if key != "match_ids"} for row in rows]}
 
 
 # ---------------------------------------------------------------------------
@@ -15847,6 +16629,7 @@ def update_scorebook_setup(
         match = get_match_or_404(store, match_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    _refuse_ball_by_ball_for_uploaded(store, match)  # Dec 28 2026: uploaded matches aren't scored ball by ball
     if not _scorebook_is_open(match) and not (edit_mode and (_fixture_is_past(match) or _fixture_is_completed(match))):
         raise HTTPException(status_code=400, detail="Live scoring is locked for this fixture. Use authorized edit mode to correct a past scorebook.")
 
@@ -15931,6 +16714,7 @@ def add_scorebook_ball(
         match = get_match_or_404(store, match_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    _refuse_ball_by_ball_for_uploaded(store, match)  # Dec 28 2026: uploaded matches aren't scored ball by ball
     if not _scorebook_is_open(match) and not (edit_mode and (_fixture_is_past(match) or _fixture_is_completed(match))):
         raise HTTPException(status_code=400, detail="Live scoring is locked for this fixture. Use authorized edit mode to correct a past scorebook.")
 
@@ -16044,6 +16828,7 @@ def edit_scorebook(match_id: str, request: ScorebookEditRequest, x_auth_token: s
         match = get_match_or_404(store, match_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    _refuse_ball_by_ball_for_uploaded(store, match)  # Dec 28 2026: uploaded matches aren't scored ball by ball
     if not any((row.get("balls") or []) for row in (_match_scorebook(match).get("innings") or [])):
         raise HTTPException(status_code=400, detail="This match has no balls scored yet.")
     scorebook = _match_scorebook(match)
@@ -16147,6 +16932,7 @@ def delete_scorebook_ball(
         match = get_match_or_404(store, match_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    _refuse_ball_by_ball_for_uploaded(store, match)  # Dec 28 2026: uploaded matches aren't scored ball by ball
     if not _scorebook_is_open(match) and not (edit_mode and (_fixture_is_past(match) or _fixture_is_completed(match))):
         raise HTTPException(status_code=400, detail="Live scoring is locked for this fixture. Use authorized edit mode to correct a past scorebook.")
 
@@ -17526,11 +18312,11 @@ def _assistant_rag_corpus(store: dict[str, Any]) -> dict[str, Any]:
             for group in payload.get("groups") or []:
                 rows = [f"{position}. {row['club_name']}: played {row['played']}, won {row['won']}, lost {row['lost']}, tied {row['tied']}, no result {row['no_result']}, points {row['points']}" + (f", NRR {row['nrr']:+.3f}" if row.get("nrr") is not None else "")
                         for position, row in enumerate(group.get("standings") or [], start=1)]
-                if rows:
+                if rows and payload.get("rules_set"):
                     docs.append({"id": f"league:{league['id']}:{group.get('id')}", "kind": "league", "year": str(payload.get("season") or "")[:4] or "all",
                                  "entities": [payload.get("name") or "", *[row["club_name"] for row in group.get("standings") or []]],
                                  "title": f"League table - {payload.get('name')} {payload.get('season') or ''} {group.get('name') or ''}".strip(),
-                                 "text": "Points: win 2, tie or no result 1, loss 0.\n" + "\n".join(rows)})
+                                 "text": f"{payload.get('points_rule_text') or ''}\n" + "\n".join(rows)})
     except Exception:
         logger.exception("assistant RAG: league tables skipped")
     # 3. top players per season (all clubs and per club), and 4. each player's seasons
@@ -18331,6 +19117,7 @@ def quick_score_fixtures(x_auth_token: str | None = Header(default=None)) -> dic
                 "time": str((fixture.get("details") or {}).get("scheduled_time") or ""),
                 "started": _fixture_has_balls(fixture),
                 "result": str((fixture.get("scorecard") or {}).get("result") or fixture.get("result") or "TBD"),
+                "uploaded_scorecard_url": _uploaded_scorecard_url(store, fixture),  # Dec 28 2026: no ball by ball
             }
         )
     # open matches first; on the same day the newest start time first (so a match just started is on top)
@@ -18342,6 +19129,45 @@ def quick_score_fixtures(x_auth_token: str | None = Header(default=None)) -> dic
         "can_create": "manage_fixtures" in permissions,
         "today": today,
     }
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Dec 28 2026 (Amit: "Edit ball by ball should not be allowed for uploaded matches. Please fix this as this would
+# corrupt the scorecard"). A match whose scorecard came from an uploaded photo / file (and was not scored ball by
+# ball) can't be scored or edited ball by ball: line-ups, scorebook setup, balls, undo, ball edits and the AI scorer
+# are refused, and the "Edit ball-by-ball" links are not shown. Its scorecard is corrected with Edit scorecard (or
+# the scorecard review) instead. README "Uploaded matches: no ball-by-ball editing".
+# ---------------------------------------------------------------------------------------------------------------
+def _uploaded_scorecard_url(store: dict[str, Any], match: dict[str, Any]) -> str:
+    """The uploaded scorecard behind this match ('/scorecards/a-<id>'), or '' when the match is scored ball by
+    ball (it has balls) or has no uploaded scorecard."""
+    match_id = str(match.get("id") or "").strip()
+    if not match_id:
+        return ""
+    fixture = next((item for item in store.get("fixtures", []) or [] if isinstance(item, dict) and str(item.get("id") or "") == match_id), match)
+    if _fixture_has_balls(fixture):
+        return ""
+    for upload in store.get("archive_uploads", []) or []:
+        if not isinstance(upload, dict):
+            continue
+        status = str(upload.get("status") or "").strip().lower()
+        if status in {"rejected", "duplicate"}:
+            continue
+        if match_id in {str(upload.get("match_id") or "").strip(), str(upload.get("applied_to_match_id") or "").strip()}:
+            return f"/scorecards/a-{_scorecard_text(upload.get('id'))}"
+    for performance in fixture.get("performances", []) or []:
+        if isinstance(performance, dict) and (performance.get("archive_upload_id") or str(performance.get("source") or "") == "archive-ocr"):
+            upload_id = str(performance.get("archive_upload_id") or "")
+            return f"/scorecards/a-{upload_id}" if upload_id else "/scorecards"
+    return _past_fixture_scorecard_urls(store, [fixture]).get(match_id, "")
+
+
+def _refuse_ball_by_ball_for_uploaded(store: dict[str, Any], match: dict[str, Any]) -> None:
+    if _uploaded_scorecard_url(store, match):
+        raise HTTPException(
+            status_code=409,
+            detail="This match's scorecard was uploaded, so it can't be scored or edited ball by ball (that would spoil the scorecard). Use Edit scorecard instead.",
+        )
 
 
 def _fixture_has_balls(fixture: dict[str, Any]) -> bool:
@@ -18476,6 +19302,9 @@ def quick_score_state(match_id: str, x_auth_token: str | None = Header(default=N
     started = any((innings.get("balls") or []) for innings in (fixture.get("scorebook") or {}).get("innings", []) or [])
     can_score = _match_scorer_is_authorized(store, user_row, current_club_id, fixture)
     can_edit_scorebook = _match_score_editor_is_authorized(store, user_row, current_club_id, fixture)
+    uploaded_scorecard_url = _uploaded_scorecard_url(store, fixture)  # Dec 28 2026: no ball by ball for uploaded matches
+    if uploaded_scorecard_url:
+        can_score = False
     can_delete_incomplete = (
         not _fixture_is_completed(fixture)
         and _match_delete_is_authorized(store, user_row, current_club_id, fixture)
@@ -18490,6 +19319,8 @@ def quick_score_state(match_id: str, x_auth_token: str | None = Header(default=N
         "open": _scorebook_is_open(fixture),
         "can_score": can_score,
         "can_edit_scorebook": can_edit_scorebook,
+        "uploaded_scorecard_url": uploaded_scorecard_url,
+        "ball_by_ball_allowed": not uploaded_scorecard_url,
         "can_delete_incomplete": can_delete_incomplete,
         "roster": _club_member_names(store, club),
         # Nov 4 2026 (Amit): Player IDs shown while picking the team
@@ -19092,6 +19923,7 @@ def save_match_lineups(match_id: str, request: LineupsRequest, x_auth_token: str
         match = get_match_or_404(store, match_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    _refuse_ball_by_ball_for_uploaded(store, match)  # Dec 28 2026: uploaded matches aren't scored ball by ball
     _require_not_past(match, "the line-ups")
     if _lineups_ready(_match_lineups(match_id)) or _fixture_has_balls(match):
         user_row, _ = _require_match_score_editor(x_auth_token, match_id)
@@ -19670,6 +20502,7 @@ def ai_live_scorer(match_id: str, request: AiScorerRequest, x_auth_token: str | 
         match = get_match_or_404(store, match_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    _refuse_ball_by_ball_for_uploaded(store, match)  # Dec 28 2026: uploaded matches aren't scored ball by ball
     if not _scorebook_is_open(match):
         raise HTTPException(status_code=400, detail="Live scoring is only open on match day.")
     scorebook = _match_scorebook(match)

@@ -2415,14 +2415,15 @@ function setScorebookEditable(enabled, reason = "", match = null) {
     });
   elements.scorebookBallForm.classList.toggle("is-locked", !enabled);
   if (!enabled && elements.scorebookDeliveryAssist) {
-    const editLink = match && canEditMatchScorecard(match)
+    // Dec 28 2026 (Amit): no ball-by-ball editor for a match whose scorecard was uploaded
+    const editLink = match && canEditMatchScorecard(match) && !match.uploaded_scorecard_url
       ? `<a class="secondary-button" href="/score?match=${encodeURIComponent(match.id)}&edit=1">Open live-style ball-by-ball editor</a>`
       : "";
     elements.scorebookDeliveryAssist.innerHTML = `
       <article class="detail-card locked-card">
         <strong>Scoring locked</strong>
         <p>${escapeHtml(reason || "Live scoring is only available on match day.")}</p>
-        <small>${editLink ? "Correct saved deliveries in the authorized editor." : "Ball-by-ball logging opens on the match date."}</small>
+        <small>${editLink ? "Correct saved deliveries in the authorized editor." : match?.uploaded_scorecard_url ? "This match's scorecard was uploaded - correct it with the scorecard form, not ball by ball." : "Ball-by-ball logging opens on the match date."}</small>
         ${editLink}
       </article>
     `;

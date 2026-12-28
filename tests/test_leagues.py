@@ -1,5 +1,5 @@
-"""Dec 27 2026 (Amit: "we need to test the league or series as well"). Points table of a league / series: win 2, tie
-or no result 1, loss 0, then net run rate (all out = full overs; only games with both innings' runs and overs;
+"""Dec 27 2026 (Amit: "we need to test the league or series as well"). Points table of a league / series. Points
+come from the league's own rules (here: win 2, tie or no result 1, loss 0, tie-breakers wins then net run rate) (all out = full overs; only games with both innings' runs and overs;
 no-result games left out). The same game as a fixture and a scorecard counts once. README "Leagues and series"."""
 
 from app import main as m
@@ -57,9 +57,14 @@ LEAGUE = {"id": "L-TEST1", "name": "Winter T20", "season": "2026",
           "match_refs": list(INFOS)}
 
 
-def payload(monkeypatch):
+RULES = {"format": "T20", "overs": 20, "points_win": 2, "points_tie": 1, "points_no_result": 1, "points_loss": 0,
+         "points_walkover_win": 2, "points_walkover_loss": 0, "tie_breakers": ["nrr"], "nrr_all_out_full_overs": True}
+CONTEXT = {"settings": RULES, "overrides": {}, "playoffs": []}
+
+
+def payload(monkeypatch, context=None):
     monkeypatch.setattr(m, "_league_match_info", lambda store, ref: INFOS.get(ref))
-    return m._league_payload(STORE, LEAGUE)
+    return m._league_payload(STORE, LEAGUE, context or CONTEXT)
 
 
 def table(data, group="A"):
@@ -113,5 +118,34 @@ def test_cross_group_match_counts_for_each_side_in_its_own_group(monkeypatch):
 
 
 def test_empty_league_and_group():
-    data = m._league_payload(STORE, {"id": "L-X", "name": "Empty", "season": "", "groups": [{"id": "L-X-A", "name": "A", "club_ids": []}], "match_refs": []})
+    data = m._league_payload(STORE, {"id": "L-X", "name": "Empty", "season": "", "groups": [{"id": "L-X-A", "name": "A", "club_ids": []}], "match_refs": []}, CONTEXT)
     assert data["groups"][0]["standings"] == [] and data["matches"] == []
+
+
+def test_no_rules_yet_no_points(monkeypatch):
+    data = payload(monkeypatch, {"settings": None, "overrides": {}, "playoffs": []})
+    rows = table(data)
+    assert data["rules_set"] is False and all(row["points"] is None and row["nrr"] is None for row in rows.values())
+    assert rows[A]["won"] == 1 and rows[C]["won"] == 1
+
+
+def test_league_own_points_are_used(monkeypatch):
+    rules = dict(RULES, points_win=4, points_tie=2, points_no_result=2)
+    rows = table(payload(monkeypatch, {"settings": rules, "overrides": {}, "playoffs": []}))
+    assert (rows[A]["points"], rows[B]["points"], rows[C]["points"]) == (6, 2, 8)
+
+
+def test_walkover_and_abandoned_overrides(monkeypatch):
+    overrides = {"f:f6": {"kind": "walkover", "winner_club_id": "club-b"}, "a:4": {"kind": "abandoned", "winner_club_id": ""}}
+    data = payload(monkeypatch, {"settings": dict(RULES, points_walkover_win=3, points_walkover_loss=-1), "overrides": overrides, "playoffs": []})
+    rows = table(data)
+    by_ref = {match["ref"]: match for match in data["matches"]}
+    assert by_ref["f:f6"]["result"] == f"{B} won by walkover" and by_ref["a:4"]["result"] == "Abandoned (no result)"
+    assert rows[B]["points"] == 1 + 3 and rows[C]["points"] == 1 + 1 + 1 - 1  # C: tie, nr, abandoned (nr), walkover loss
+
+
+def test_playoff_match_not_in_table(monkeypatch):
+    data = payload(monkeypatch, {"settings": RULES, "overrides": {}, "playoffs": [{"stage": "final", "match_ref": "a:4"}]})
+    rows = table(data)
+    assert rows[C]["won"] == 0 and rows[A]["lost"] == 1
+    assert next(match for match in data["matches"] if match["ref"] == "a:4")["stage"] == "final"

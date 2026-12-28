@@ -37,12 +37,15 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 ## Every API, by feature
 
 
-### Sign in and accounts (11)
+### Sign in and accounts (14)
 
 | Method | Path | What it does |
 | --- | --- | --- |
 | POST | `/api/account/delete` | "Delete my account" on the Profile page (README "Privacy policy and Delete my account"; Apple requires it |
 | GET | `/api/auth/me` | Auth Me |
+| POST | `/api/auth/oauth/finish` | Oauth Finish |
+| GET | `/api/auth/oauth/pending` | Oauth Pending |
+| GET | `/api/auth/oauth/providers` | Oauth Providers |
 | GET | `/api/auth/options` | Roles, clubs and players for the Register page. |
 | POST | `/api/auth/register` | Register |
 | POST | `/api/auth/register-club` | Register Club |
@@ -132,17 +135,19 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/admin/whatsapp` | Admin Whatsapp Status |
 | POST | `/api/admin/whatsapp/test` | Send one WhatsApp now to check the setup: Meta's ready-made "hello_world" (works as soon as the token and number |
 
-### Admin: other (11)
+### Admin: other (13)
 
 | Method | Path | What it does |
 | --- | --- | --- |
 | GET | `/api/admin/advertisements` | Admin Advertisements |
 | POST | `/api/admin/advertisements` | Create Advertisement |
 | DELETE | `/api/admin/advertisements/{ad_id}` | Delete Advertisement |
+| PUT | `/api/admin/advertisements/{ad_id}` | Update Advertisement |
 | POST | `/api/admin/advertisements/{ad_id}/toggle` | Toggle Advertisement |
 | GET | `/api/admin/audit-log` | Admin Audit Log |
 | GET | `/api/admin/roles/permissions` | Admin Role Permissions |
 | PUT | `/api/admin/roles/permissions` | Update Role Permissions |
+| GET | `/api/admin/slow-requests` | Dec 6 2026 (Amit: "Every data page still takes 20-60 seconds to load"): the requests that took 2 s or more since |
 | GET | `/api/admin/subscriptions` | Admin Subscriptions |
 | POST | `/api/admin/subscriptions/set` | Admin Set Subscription |
 | GET | `/api/admin/traffic` | Admin Traffic |
@@ -275,22 +280,41 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | POST | `/api/clubs/{club_id}/settings` | Save Club Settings |
 | GET | `/api/public/clubs` | Read-only club directory for the public Clubs page (no player contact details). |
 
-### Leagues (12)
+### Leagues (31)
 
 | Method | Path | What it does |
 | --- | --- | --- |
 | GET | `/api/leagues` | List Leagues |
 | POST | `/api/leagues` | Create League |
+| GET | `/api/leagues-options` | The choices for the rules form (labels only - no values are filled in for the admin). |
 | GET | `/api/leagues/choices` | Leagues for the 'League (optional)' pickers; with club_id, only leagues that club is in. |
 | DELETE | `/api/leagues/groups/{group_id}` | Delete League Group |
 | POST | `/api/leagues/groups/{group_id}/teams` | Add League Team |
 | DELETE | `/api/leagues/groups/{group_id}/teams/{club_id}` | Remove League Team |
 | DELETE | `/api/leagues/{league_id}` | Delete League |
+| GET | `/api/leagues/{league_id}` | League Detail |
 | POST | `/api/leagues/{league_id}` | Update League |
-| GET | `/api/leagues/{league_id}/candidates` | Played matches between two of the league's teams that aren't in any league yet (superadmin 'Add a played match'). |
+| GET | `/api/leagues/{league_id}/admin-search` | League Admin Search |
+| POST | `/api/leagues/{league_id}/admins` | Add League Admin |
+| DELETE | `/api/leagues/{league_id}/admins/{user_id}` | Remove League Admin |
+| GET | `/api/leagues/{league_id}/candidates` | Played matches between two of the league's teams that aren't in any league yet (league admin 'Add a played match'). |
+| GET | `/api/leagues/{league_id}/eligibility` | Who may play a playoff game: the league's number of league games actually played (on a scorecard - batted, |
+| POST | `/api/leagues/{league_id}/eligibility/exception` | Add League Exception |
+| POST | `/api/leagues/{league_id}/finish` | A league without playoffs: the top of the confirmed table is champion. |
+| POST | `/api/leagues/{league_id}/fixtures/generate` | Generate League Fixtures |
 | POST | `/api/leagues/{league_id}/groups` | Add League Group |
 | POST | `/api/leagues/{league_id}/matches` | Add League Match |
 | DELETE | `/api/leagues/{league_id}/matches/{match_ref}` | Remove League Match |
+| POST | `/api/leagues/{league_id}/player-of-series` | Set Player Of Series |
+| POST | `/api/leagues/{league_id}/playoffs/start` | Start League Playoffs |
+| POST | `/api/leagues/{league_id}/playoffs/{stage}/match` | Set League Playoff Match |
+| POST | `/api/leagues/{league_id}/results` | Set League Result |
+| POST | `/api/leagues/{league_id}/settings` | Save League Settings |
+| POST | `/api/leagues/{league_id}/squads/{club_id}` | Add League Squad Player |
+| GET | `/api/leagues/{league_id}/squads/{club_id}/candidates` | League Squad Candidates |
+| DELETE | `/api/leagues/{league_id}/squads/{club_id}/{member_id}` | Remove League Squad Player |
+| POST | `/api/leagues/{league_id}/start` | Start League |
+| GET | `/api/leagues/{league_id}/stats` | League Player Stats |
 
 ### AI assistant (11)
 
@@ -340,4 +364,4 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/tour` | Tour Status |
 | POST | `/api/tour/seen` | Tour Seen |
 
-193 APIs.
+217 APIs.
