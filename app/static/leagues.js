@@ -74,11 +74,13 @@
     const label = (items, id) => (items.find((item) => item.id === id) || {}).label || id;
     const rows = [
       ["Format", `${esc(s.format)} · ${esc(s.overs)} overs an innings · ${esc(s.playing_xi)} a side`],
-      ["Points", esc(league.points_rule_text || "")],
+      ["Points", esc(String(league.points_rule_text || "").replace(/^Points:\s*/, ""))],
       ["Squads", `${esc(s.squad_min)} to ${esc(s.squad_max)} players · ${esc(label(options.transfer_rules, s.transfer_rule))}${s.transfer_deadline ? ` (until ${esc(s.transfer_deadline)})` : ""}`],
       ["League stage", `Each team plays the others ${esc(s.rounds)} time(s)`],
       ["Playoffs", `${esc(label(options.playoff_formats, s.playoff_format))}${s.playoff_format !== "none" ? ` · a player needs ${esc(s.playoff_min_matches)} league game(s) to play${s.allow_eligibility_exceptions ? " (league admin may make exceptions)" : ""}` : ""}`],
       ["Awards", `Average: ${esc(s.award_min_innings)}+ innings · strike rate: ${esc(s.award_min_balls)}+ balls · economy: ${esc(s.award_min_overs)}+ overs · bowling average: ${esc(s.award_min_wickets)}+ wickets`],
+      ["Registration", s.registration_open === undefined ? "-" : s.registration_open ? `Clubs can ask to join until ${esc(s.registration_deadline)}` : "The league admin adds the clubs"],
+      ["Entry fee", s.entry_fee === undefined ? "-" : s.entry_fee ? `${esc(s.entry_fee)} ${esc(s.fee_currency || "")} per team, due ${esc(s.fee_due_date || "")}${s.fee_required_before_start ? " · must be paid before the league starts" : ""}` : "Free"],
       ["Dates", `Registration closes ${esc(s.registration_deadline)} · ${esc(s.start_date)} to ${esc(s.end_date)}`],
     ];
     return `<dl class="league-rules">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>${
@@ -138,15 +140,22 @@
           ${num("award_min_innings", "Innings for average / strike rate", 0, 100)}${num("award_min_balls", "Balls faced for strike rate", 0, 2000)}
           ${num("award_min_overs", "Overs bowled for economy", 0, 500)}${num("award_min_wickets", "Wickets for bowling average", 0, 200)}
         </fieldset>
+        <fieldset><legend>Registration and fees</legend>
+          ${yesNo("registration_open", "Clubs can ask to join")}
+          <label>Entry fee per team (0 = free)<input type="number" name="entry_fee" min="0" max="100000" step="0.01" value="${v("entry_fee")}" required data-entry-fee /></label>
+          <label data-fee-extra${s.entry_fee ? "" : " hidden"}>Currency (3 letters)<input type="text" name="fee_currency" maxlength="3" value="${v("fee_currency")}" placeholder="e.g. CAD" ${s.entry_fee ? "required" : ""} /></label>
+          <label data-fee-extra${s.entry_fee ? "" : " hidden"}>Fee due by<input type="date" name="fee_due_date" value="${v("fee_due_date")}" ${s.entry_fee ? "required" : ""} /></label>
+          <label data-fee-extra${s.entry_fee ? "" : " hidden"}>Every team must have paid before the league starts<select name="fee_required_before_start" ${s.entry_fee ? "required" : ""}><option value="">Choose...</option><option value="true"${s.fee_required_before_start === true ? " selected" : ""}>Yes</option><option value="false"${s.fee_required_before_start === false ? " selected" : ""}>No</option></select></label>
+        </fieldset>
         <fieldset><legend>Dates</legend>
-          ${date("registration_deadline", "Squad registration closes")}${date("start_date", "League starts")}${date("end_date", "League ends")}
+          ${date("registration_deadline", "Registration closes (clubs and squads)")}${date("start_date", "League starts")}${date("end_date", "League ends")}
         </fieldset>
         <label class="league-wide">League rules in words (optional)<textarea name="rules_text" rows="3" maxlength="4000" placeholder="Anything else teams must know">${v("rules_text")}</textarea></label>
         <div class="toolbar-actions"><button class="primary-button" type="submit">${league.settings ? "Save changes" : "Save league rules"}</button></div>
       </form>`;
   }
 
-  const NUMBER_FIELDS = ["overs", "playing_xi", "rounds", "squad_min", "squad_max", "playoff_min_matches", "award_min_innings", "award_min_balls", "award_min_overs", "award_min_wickets",
+  const NUMBER_FIELDS = ["entry_fee", "overs", "playing_xi", "rounds", "squad_min", "squad_max", "playoff_min_matches", "award_min_innings", "award_min_balls", "award_min_overs", "award_min_wickets",
     "points_win", "points_tie", "points_no_result", "points_loss", "points_walkover_win", "points_walkover_loss"];
   function readRules(form) {
     const data = Object.fromEntries(new FormData(form).entries());
@@ -215,8 +224,80 @@
       ? `<p class="lede">Squads open once the league admin saves the rules.</p>`
       : league.status === "setup"
       ? `<p class="lede">Club admins and captains can fill their own team's squad until ${esc(s.registration_deadline)}. A player can be in one team only in this league.</p>`
+      : league.status === "completed"
+      ? `<p class="lede">The league is finished - these were the squads.</p>`
       : `<p class="lede">The league has started - only the league admin can change squads.</p>`;
     return section(league, "squads", "Squads", `<div data-msg-scope="${esc(league.id)}|squads">${note}<div class="league-grid">${body}</div></div>`, league.squad_clubs.length > 0 && league.status === "setup");
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Dec 29 2026: registration (clubs ask to join) and entry fees. README "League registration and fees"
+  // ---------------------------------------------------------------------------------------------------------
+  const REQ_LABEL = { pending: "Waiting for the league admin", approved: "Approved", rejected: "Turned down" };
+  function joinBox(league) {
+    const r = league.registration || {};
+    const mine = (r.requests || []).filter(() => !league.can_manage);
+    const ask = r.can_ask && r.can_ask.length
+      ? `<form class="toolbar-actions league-fields" data-join="${esc(league.id)}">
+          <label>Your club<select name="club_id" required>${r.can_ask.length > 1 ? '<option value="">Choose...</option>' : ""}${r.can_ask.map((club) => `<option value="${esc(club.club_id)}">${esc(club.club_name)}</option>`).join("")}</select></label>
+          <label>Note to the league admin (optional)<input type="text" name="message" maxlength="300" placeholder="e.g. our ground is free on Saturdays" /></label>
+          <button class="primary-button" type="submit">Ask to join</button></form>`
+      : "";
+    const status = mine
+      .map((req) => `<li><b>${esc(req.club_name)}</b>: ${esc(REQ_LABEL[req.status] || req.status)}${req.reason ? ` - <i>${esc(req.reason)}</i>` : ""}${
+        req.status === "pending" ? ` <button type="button" class="secondary-button league-small" data-withdraw="${esc(league.id)}|${esc(req.club_id)}">Take back</button>` : ""
+      }</li>`)
+      .join("");
+    if (!ask && !status) {
+      if (r.open && !league.can_manage) return `<p class="lede league-open">📝 Clubs can ask to join until ${esc(r.deadline)}. A club admin signs in to ask.</p>`;
+      return "";
+    }
+    return section(league, "join", "Join this league", `<div data-msg-scope="${esc(league.id)}|join">${r.open ? `<p class="lede">Clubs can ask to join until ${esc(r.deadline)}.</p>` : ""}${status ? `<ul class="league-list">${status}</ul>` : ""}${ask}</div>`, true);
+  }
+
+  function requestsBox(league) {
+    if (!league.can_manage) return "";
+    const reqs = (league.registration?.requests || []);
+    if (!reqs.length) return "";
+    const waiting = reqs.filter((req) => req.status === "pending");
+    const groups = league.groups.map((group) => `<option value="${esc(group.id)}">Group ${esc(group.name)}</option>`).join("");
+    const rows = reqs
+      .map((req) => `<li><b>${esc(req.club_name)}</b> - ${esc(REQ_LABEL[req.status] || req.status)}${req.message ? ` <small>"${esc(req.message)}"</small>` : ""}${req.reason ? ` <small>(${esc(req.reason)})</small>` : ""}${
+        req.status === "pending" && league.status === "setup"
+          ? `<form class="toolbar-actions" data-approve="${esc(league.id)}|${esc(req.club_id)}"><select name="group_id" required>${groups ? `<option value="">Into group...</option>${groups}` : '<option value="">Add a group first</option>'}</select><button class="secondary-button" type="submit">Approve</button></form>
+             <form class="toolbar-actions" data-reject="${esc(league.id)}|${esc(req.club_id)}"><input name="reason" type="text" maxlength="300" placeholder="Why not (the club admin sees it)" required /><button class="secondary-button" type="submit">Turn down</button></form>`
+          : ""
+      }</li>`)
+      .join("");
+    return section(league, "requests", `Requests to join (${waiting.length} waiting)`, `<div data-msg-scope="${esc(league.id)}|requests"><ul class="league-list">${rows}</ul></div>`, waiting.length > 0);
+  }
+
+  function feesBox(league) {
+    const r = league.registration || {};
+    if (!r.fee || !(r.fees || []).length) return "";
+    const fee = `${esc(r.fee)} ${esc(r.currency)}`;
+    const rows = r.fees
+      .map((row) => {
+        const state = row.paid
+          ? `<span class="league-role league-role-captain">Paid</span> ${esc(row.amount)} ${esc(r.currency)} on ${esc(row.paid_on)} · ${esc(row.method)}${row.reference ? ` · ref ${esc(row.reference)}` : ""}`
+          : `<span class="league-role">Not paid yet</span> due ${esc(r.fee_due_date)}`;
+        const form = league.can_manage
+          ? `<form class="toolbar-actions league-fields" data-fee="${esc(league.id)}|${esc(row.club_id)}">
+              <label>Amount<input type="number" name="amount" min="0" max="100000" step="0.01" value="${esc(row.amount ?? r.fee)}" /></label>
+              <label>Paid on<input type="date" name="paid_on" value="${esc(row.paid_on)}" /></label>
+              <label>How<input type="text" name="method" maxlength="60" value="${esc(row.method)}" placeholder="e.g. e-Transfer" /></label>
+              <label>Reference<input type="text" name="reference" maxlength="80" value="${esc(row.reference)}" placeholder="optional" /></label>
+              <button class="secondary-button" type="submit" name="paid" value="true">${row.paid ? "Save" : "Mark paid"}</button>
+              ${row.paid ? '<button class="secondary-button" type="submit" name="paid" value="false">Mark not paid</button>' : ""}
+            </form>`
+          : "";
+        return `<li><b>${esc(row.club_name)}</b>: ${state}${row.note ? ` <small>${esc(row.note)}</small>` : ""}${form}</li>`;
+      })
+      .join("");
+    const paid = r.fees.filter((row) => row.paid).length;
+    return section(league, "fees", league.can_manage ? `Entry fees (${paid} of ${r.fees.length} paid)` : "Your entry fee",
+      `<div data-msg-scope="${esc(league.id)}|fees"><p class="lede">Entry fee ${fee} per team, due ${esc(r.fee_due_date)}${r.fee_required_before_start ? " - every team must have paid before the league starts" : ""}. Payments are made to the league (not through the app); the league admin records them here.</p><ul class="league-list">${rows}</ul></div>`,
+      league.status === "setup"); // open while the league is being set up (for the club admin too)
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -269,10 +350,11 @@
     const items = league.matches
       .map((match) => {
         const scores = match.teams.map((team) => `${esc(team)}${match.scores[team] ? ` ${esc(match.scores[team])}` : ""}`).join(" v ");
-        const remove = league.can_manage ? ` <button type="button" class="secondary-button" data-remove-match="${esc(league.id)}|${esc(match.ref)}" title="Take out of league">✕</button>` : "";
+        const open = league.status !== "completed"; // Dec 28 2026: a finished league's matches and results don't change
+        const remove = league.can_manage && open ? ` <button type="button" class="secondary-button" data-remove-match="${esc(league.id)}|${esc(match.ref)}" title="Take out of league">✕</button>` : "";
         const stage = match.stage && match.stage !== "league" ? ` <span class="league-role">${esc(stageLabel[match.stage] || match.stage)}</span>` : "";
         const reason = match.override?.reason ? ` <small>(${esc(match.override.reason)})</small>` : "";
-        const result = league.can_manage && league.status !== "setup" ? ` <button type="button" class="secondary-button league-small" data-result-toggle="${esc(match.ref)}">Walkover / abandoned</button>${resultForm(league, match)}` : "";
+        const result = league.can_manage && league.status !== "setup" && open ? ` <button type="button" class="secondary-button league-small" data-result-toggle="${esc(match.ref)}">Walkover / abandoned</button>${resultForm(league, match)}` : "";
         return `<li data-match="${esc(match.ref)}"><a href="${esc(match.url)}">${esc(match.date || "No date")} · ${scores}</a> - <strong>${esc(match.result)}</strong>${reason}${stage}${
           match.group_id ? ` <small>(Group ${esc(groupName[match.group_id] || "")})</small>` : ""
         }${remove}${result}</li>`;
@@ -324,7 +406,7 @@
                   <button class="secondary-button" type="submit">Make this match</button></form>`
               : "";
           const eligibility =
-            known && league.signed_in && league.status === "playoffs"
+            known && league.can_see_eligibility && league.status === "playoffs"
               ? ` <button type="button" class="secondary-button league-small" data-eligibility="${esc(league.id)}|${esc(slot.stage)}">Who can play</button><div data-eligibility-box="${esc(league.id)}|${esc(slot.stage)}"></div>`
               : "";
           return `<li><strong>${esc(slot.label)}</strong>: ${esc(slot.team_names.join(" v "))}${slot.date ? ` · ${esc(slot.date)}` : ""}${
@@ -342,9 +424,14 @@
     const boards = league.leaderboards
       .filter((board) => board.rows.length)
       .map(
-        (board) => `<div class="detail-card"><h4>${esc(board.title)}</h4>${board.rule ? `<p class="lede"><small>${esc(board.rule)}</small></p>` : ""}<ol class="league-list">${board.rows
-          .map((row) => `<li><span class="league-rank">${row.rank}</span> ${esc(row.name)}${row.team ? ` <small>${esc(row.team)}</small>` : ""} <strong>${esc(row.value)}</strong></li>`)
-          .join("")}</ol></div>`
+        (board) => {
+          const shown = board.rows.slice(0, 5);
+          const more = board.rows.length - shown.length;
+          const last = shown[shown.length - 1];
+          return `<div class="detail-card"><h4>${esc(board.title)}</h4>${board.rule ? `<p class="lede"><small>${esc(board.rule)}</small></p>` : ""}<ol class="league-list">${shown
+            .map((row) => `<li><span class="league-rank">${row.rank}</span> ${esc(row.name)}${row.team ? ` <small>${esc(row.team)}</small>` : ""} <strong>${esc(row.value)}</strong></li>`)
+            .join("")}</ol>${more > 0 ? `<p class="lede"><small>+${more} more on ${esc(last.value)}: ${board.rows.slice(5).map((row) => esc(row.name)).join(", ")}</small></p>` : ""}</div>`;
+        }
       )
       .join("");
     const squadPlayers = Object.entries(league.squads).flatMap(([clubId, players]) => players.map((player) => ({ ...player, club: clubName(league, clubId) })));
@@ -370,7 +457,7 @@
             <input type="text" maxlength="20" placeholder="Group name (blank = next letter)" />
             <button class="secondary-button" type="submit">Add group</button>
           </form>` : ""}
-          <button class="secondary-button" type="button" data-candidates="${esc(league.id)}">Add a played match</button>
+          ${league.status !== "completed" ? `<button class="secondary-button" type="button" data-candidates="${esc(league.id)}">Add a played match</button>` : ""}
           ${league.is_superadmin ? `<button class="secondary-button" type="button" data-delete-league="${esc(league.id)}">Delete league</button>` : ""}
         </div>
         <div data-candidate-box="${esc(league.id)}"></div>`
@@ -390,6 +477,9 @@
         ${champion}${pos}
         ${adminsBox(league)}
         ${rules}
+        ${joinBox(league)}
+        ${requestsBox(league)}
+        ${feesBox(league)}
         ${checklistBox(league)}
         ${admin}${msg(league, "card")}
         ${league.groups.map((group) => standingsTable(league, group)).join("") || `<p class="lede">No groups yet.</p>`}
@@ -435,7 +525,25 @@
     true
   );
 
+  list.addEventListener("input", (event) => {
+    if (event.target.matches("[data-entry-fee]")) list.dispatchEvent(new CustomEvent("cc-fee", { detail: event.target }));
+  });
+  list.addEventListener("cc-fee", (event) => {
+    const input = event.detail;
+    const withFee = Number(input.value || 0) > 0;
+    input.form.querySelectorAll("[data-fee-extra]").forEach((label) => {
+      label.hidden = !withFee;
+      label.querySelector("input, select").required = withFee;
+    });
+  });
   list.addEventListener("change", (event) => {
+    if (event.target.matches("[data-entry-fee]")) {
+      const withFee = Number(event.target.value || 0) > 0;
+      event.target.form.querySelectorAll("[data-fee-extra]").forEach((label) => {
+        label.hidden = !withFee;
+        label.querySelector("input, select").required = withFee;
+      });
+    }
     if (event.target.matches("[data-transfer-rule]")) {
       const label = event.target.form.querySelector("[data-transfer-deadline]");
       label.hidden = event.target.value !== "before_deadline";
@@ -496,6 +604,18 @@
     } else if (d.exception) {
       const [leagueId, memberId] = d.exception.split("|");
       act(api(`/api/leagues/${enc(leagueId)}/eligibility/exception`, "POST", { member_id: memberId, reason: field("reason") }), key);
+    } else if (d.join) {
+      act(api(`/api/leagues/${enc(d.join)}/join-requests`, "POST", { club_id: field("club_id"), message: field("message") }), key);
+    } else if (d.approve) {
+      const [leagueId, clubId] = d.approve.split("|");
+      act(api(`/api/leagues/${enc(leagueId)}/join-requests/${enc(clubId)}/approve`, "POST", { group_id: field("group_id") }), key);
+    } else if (d.reject) {
+      const [leagueId, clubId] = d.reject.split("|");
+      act(api(`/api/leagues/${enc(leagueId)}/join-requests/${enc(clubId)}/reject`, "POST", { reason: field("reason") }), key);
+    } else if (d.fee) {
+      const [leagueId, clubId] = d.fee.split("|");
+      const paid = (event.submitter?.value || "true") === "true";
+      act(api(`/api/leagues/${enc(leagueId)}/fees/${enc(clubId)}`, "POST", { paid, amount: field("amount") === "" ? null : Number(field("amount")), paid_on: field("paid_on"), method: field("method"), reference: field("reference") }), key);
     } else if (d.pos) {
       act(api(`/api/leagues/${enc(d.pos)}/player-of-series`, "POST", { member_id: field("member_id"), note: field("note") }), key);
     }
@@ -524,6 +644,9 @@
       act(api(`/api/leagues/${enc(leagueId)}/admins/${enc(userId)}`, "DELETE"), key);
     } else if (d.start) {
       if (window.confirm("Start the league? Groups and teams can't change after this, and only the league admin can change squads.")) act(api(`/api/leagues/${enc(d.start)}/start`, "POST"), `${d.start}|card`);
+    } else if (d.withdraw) {
+      const [leagueId, clubId] = d.withdraw.split("|");
+      if (window.confirm("Take your club's request back?")) act(api(`/api/leagues/${enc(leagueId)}/join-requests/${enc(clubId)}`, "DELETE"), key);
     } else if (d.removeSquad) {
       const [leagueId, clubId, memberId] = d.removeSquad.split("|");
       act(api(`/api/leagues/${enc(leagueId)}/squads/${enc(clubId)}/${enc(memberId)}`, "DELETE"), key);

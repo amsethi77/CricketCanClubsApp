@@ -14,6 +14,7 @@
   const id = decodeURIComponent(location.pathname.replace(/\/+$/, "").split("/").pop() || "");
   const DASH = "–";
   const preview = new URLSearchParams(location.search).get("preview") === "1";
+  let openEditorOnLoad = preview && new URLSearchParams(location.search).get("edit") === "1";
   const token = () => {
     try {
       return localStorage.getItem("cricketClubAppAuthToken") || "";
@@ -1052,6 +1053,11 @@
     renderChecks(data);
     lastPreview = data;
     if (data.unreadable && data.can_edit && !data.ai_available && !editorShown) openEditor();
+    // Dec 28 2026: "Edit scorecard" links of an uploaded match (Home, Score page, match centre) open the editor here
+    if (openEditorOnLoad && data.can_edit && !editorShown) {
+      openEditorOnLoad = false;
+      openEditor(); // it scrolls to the editor itself
+    }
     backEl.href = "/scorecards";
     return data;
   }

@@ -71,6 +71,14 @@ These rules are the source of truth for the current implementation. If older log
 
 This section captures the user requirements in the order they were given and refined during the build.
 
+### December 2026 leagues, uploaded matches, ads and live ball cards
+- (Amit) "The missing parts are league settings, squads per league, league stats and awards, playoffs and a champion, then registration, roles and fees ... Let's do it and not hard code any value. Each league admin should setup these before he initiates the league." Every league rule (format, overs, points, tie-breakers, playoffs, transfers, dates, registration, entry fee) is required, has no default, and must be saved before Start. README "League rules, squads, playoffs and stats" and "League registration and fees".
+- (Dhruvika, Dec 29) "finsih what is left then": clubs ask to join and the league admin approves into a group or turns down with a reason; entry fees are recorded by the league admin (no online card payment yet - that needs a payment account and a decision).
+- (Amit) "This visit website is taking over the screen. It should not be visible for phone layout, image has the link to take it to its website." On phones the Visit website button is hidden and the ad image is the link.
+- (Amit) "Edit ball by ball should not be allowed for uploaded matches. Please fix this as this would corrupt the scorecard." The server refuses ball-by-ball setup, balls, edits, lineups and AI scorer for an uploaded match. README "Uploaded matches: no ball-by-ball editing".
+- (Amit) "live animated game play ball by ball and once the game is over we will show the highlights of the game." Decisions: animated score cards, no extra step for scorers, text highlights only. README "Live ball cards and highlights".
+- (Dhruvika) "Edit scorecard link is taking to some old page. It should take to edit page for uploaded scorecards. Please be consistent." Every Edit scorecard link for an uploaded match (Home, match centre, Score page, scorecards) opens the scorecard editor; people who can't edit see View scorecard.
+
 ### December 2026 Player profiles
 - "Top scorer - batter, bowler, fielder and captain should have a trophy beside their avatar and should do the same on dashboard/rankings." Add achievement trophies for current-season Top Batter, Top Bowler, Top Fielder and assigned Captain. Show trophies beside avatars on public player profiles and ranking rows, and beside top rankings on the signed-in Dashboard and Rankings pages.
 - "The club-admin player-edit profile URL shows `(intermediate value).join is not a function`." Normalize aliases and membership values in `player_profile.js` so both string and array payload shapes render safely for the logged-in player and club-admin/superadmin target-player editor.
@@ -2039,7 +2047,7 @@ Dec 27 2026 (Amit: "Let's do it and not hard code any value. Each league admin s
 - Format (T20, T25, T30, ODI, Custom), overs an innings, players in a playing team, times each team plays the others (round robin 1-4).
 - Points for a win, tie, no result / abandoned, loss, walkover win and giving a walkover (may be minus, e.g. -1).
 - Tie-breakers in order: more wins, net run rate, head-to-head, fewer losses (any order, each once). "All out counts as the full overs" for net run rate: yes / no.
-- Squads: smallest and largest squad; transfers: none once in a squad / only the league admin / league admin until a transfer deadline.
+- Squads: smallest and largest squad; transfers: none once in a squad / only the league admin / league admin until a transfer deadline. After Start, a player taken out of one team's squad and then put in another team's squad counts as a transfer, so the league's transfer rule still applies (Dec 28 2026 - before, that was a way round "no transfers").
 - Playoffs: none (top team is champion), final (top 2), semi-finals (1 v 4, 2 v 3), or qualifiers (Q1 1 v 2, Eliminator 3 v 4, Q2 loser Q1 v winner Eliminator, final). With two groups the seeds are A1, B1, A2, B2.
 - Playoff eligibility: league games a player must have played (on the scorecards); may the league admin make exceptions (with a reason).
 - Award thresholds: innings for average / strike rate, balls faced for strike rate, overs for economy, wickets for bowling average.
@@ -2066,6 +2074,8 @@ Every save is checked (e.g. a win must be worth more than a loss, smallest squad
 6. **Start playoffs** - only when every league game has a confirmed result. The bracket comes from the final table; for each game the league admin makes the match (or it is linked). Winners move on by themselves. "Who can play" lists each squad player with his league games; exceptions need a reason. Playoff games don't count in the table.
 7. The final's winner is **champion** (runner-up shown) and the league becomes Completed (squads then locked). A league without playoffs: **Finish league** - the top of the table is champion. The league admin can pick the **Player of the Series**.
 
+**A finished league** (Dec 28 2026): once the champion is decided its matches and results can't change any more - no walkover / abandoned, no ✕, no Add a played match, it isn't offered on Add fixture / Upload scorecard (also refused by its ID), squads are locked ("The league is finished - these were the squads."). The Player of the Series can still be picked. The award tables show at most 5 rows; more players level on the last place are listed under it ("+4 more on 1: ..."). The rules summary reads "at least 1 over / 1 wicket".
+
 **Stats and awards** are worked out from the league's own scorecards: runs, average, strike rate, 50s / 100s, highest, wickets, economy, bowling average, best bowling, catches, stumpings, run outs, Player of the Match awards. The award tables use the league's thresholds; equal values share a place. `/api/leagues/{id}/stats` gives every player's numbers.
 
 Tables (own, in the app database, not touched by save_store): `league_settings`, `league_state`, `league_admins`, `league_squads`, `league_playoffs`, `league_results`, `league_exceptions`. Deleting a league deletes these rows; its fixtures and scorecards stay.
@@ -2080,15 +2090,16 @@ Tests: `tests/test_league_engine.py` (rules check, points with custom values, ea
 
 Dec 28 2026 (Amit: "Edit ball by ball should not be allowed for uploaded matches. Please fix this as this would corrupt the scorecard"). A match whose scorecard came from an uploaded photo or file is never scored or edited ball by ball - its line-up screen used to open and scoring would have replaced the uploaded scorecard.
 
-**Which matches**: a fixture with an uploaded scorecard linked to it (the upload's match, or the match it was applied to - including one still waiting for review; a rejected or duplicate upload doesn't count), with player figures copied from an upload, or with a published uploaded scorecard matched to it - **and no balls scored**. A match that was scored ball by ball keeps its ball-by-ball editor even if a photo of it was uploaded too (its balls are the scorecard). Code: `_uploaded_scorecard_url` / `_refuse_ball_by_ball_for_uploaded` in `app/main.py`.
+**Which matches**: a fixture with an uploaded scorecard linked to it (the upload's match, or the match it was applied to - including one still waiting for review; a rejected or duplicate upload doesn't count), with player figures copied from an upload (not from a rejected / duplicate one), or with a published uploaded scorecard matched to it - **and no balls scored**. A match that was scored ball by ball keeps its ball-by-ball editor even if a photo of it was uploaded too (its balls are the scorecard). Code: `_uploaded_scorecard_url` / `_refuse_ball_by_ball_for_uploaded` in `app/main.py`.
 
 **What changes**
 - Server: line-ups, scorebook set-up, adding / undoing / editing balls and the AI scorer answer 409 "This match's scorecard was uploaded, so it can't be scored or edited ball by ball ... Use Edit scorecard instead." for these matches - also when called directly.
 - `/score?match=...` (with or without `edit=1`): a "Scorecard uploaded - No ball-by-ball for this match" card with **View scorecard**, **Edit scorecard** (for people allowed to edit) and Back to matches, instead of the line-ups.
 - Score list: the match says "Scorecard uploaded" and opens its scorecard.
 - Home recent results: **Edit scorecard** stays, **Edit ball-by-ball** is not shown.
-- Match centre: no "Open live-style ball-by-ball editor" link; the note says to correct it with the scorecard form.
-- `/api/quick-score/{id}` gives `uploaded_scorecard_url` and `ball_by_ball_allowed`; `/api/quick-score/fixtures` and the dashboard fixtures give `uploaded_scorecard_url`.
+- Match centre: no "Open live-style ball-by-ball editor" link; **Edit scorecard** only for people allowed to edit that scorecard (others get **View scorecard**), shown once; the player-figures form just says "The player figures come from the uploaded scorecard."; the old score and player-figures forms and the ball-by-ball console ("Live score console and offline recovery": set-up + ball entry) are not shown for it (Dec 28 2026: they looked usable while locked) - only "This match's scorecard was uploaded, so it is corrected on its scorecard page (not here, and not ball by ball). ✏️ Edit scorecard".
+- **Every "Edit scorecard" of an uploaded match goes to the same place** (Dec 28 2026, Amit: "Edit scorecard link is taking to some old page. It should take to edit page for uploaded scorecards. Please be consistent"): the uploaded scorecard's own page with its editor open - `/scorecards/<upload id>?preview=1&edit=1`, the same page as the scorecard's "✏️ Fix or delete this scorecard" button. That is on the Score page card, Home and the match centre. The link is only shown to people allowed to edit that scorecard (the uploader, its club's scorers / admins, the superadmin). After **Save scorecard** the checks run again and the page asks to **Publish** it (as before for any edit of an uploaded scorecard); then the public scorecard shows the change. Matches scored ball by ball keep their Edit scorecard (match centre) and Edit ball-by-ball as before.
+- `/api/quick-score/{id}` gives `uploaded_scorecard_url`, `uploaded_scorecard_edit_url` (empty if you may not edit it) and `ball_by_ball_allowed`; `/api/quick-score/fixtures` gives `uploaded_scorecard_url`; the dashboard fixtures give `uploaded_scorecard_url` and `uploaded_scorecard_edit_url`.
 
 Tests: `tests/test_uploaded_no_ball_by_ball.py`. QA F136.
 
@@ -2097,7 +2108,7 @@ Tests: `tests/test_uploaded_no_ball_by_ball.py`. QA F136.
 Dec 28 2026 (Amit: "Another new thing we need to add to our app is live animated game play ball by ball and once the game is over we will show the highlights of the game"). Dhruvika chose: **animated score cards** (not a drawn ground), **no extra step for scorers**, and **text highlights** (no video). All in `public_match.js` / `public_match.css` - the live match page `/live/{id}`; nothing new is stored, everything comes from the ball-by-ball scorebook.
 
 **Ball card (Live tab)**
-- At the top of the Live tab a big card shows the latest ball: FOUR! (blue), SIX! (purple), OUT! (red), runs (green), dot ball (grey), wide / no ball / byes (amber), with the commentary line ("Player 1 to Ali, FOUR!") and the score after that ball ("Heartlake 12/0 · 0.4 ov").
+- At the top of the Live tab a big card shows the latest ball: FOUR! (blue), SIX! (purple), OUT! (red - also a wicket off a wide or no ball, Dec 28 2026), runs (green), dot ball (grey), wide / no ball / byes (amber), retired out / retired hurt, with the commentary line ("Player 1 to Ali, FOUR!") and the score after that ball ("Heartlake 12/0 · 0.4 ov").
 - Every new ball pops in with an animation (the bat / rocket flies in for a four / six, the card shakes for a wicket). When several balls came in between two refreshes (the page checks every 10 s) they play **one after another** (1.6 s each, the latest 8 at most) with "+2 more balls coming"; it always ends on the score now.
 - Opening the page shows the latest ball without playing anything. After an undo the card goes back to the last ball as it is now.
 - **Sound**: off until the person taps "🔈 Sound off" (phones block sound before a tap); then a short tune for a four / six and a low buzz for a wicket. The choice is remembered on that phone.
@@ -2106,14 +2117,47 @@ Dec 28 2026 (Amit: "Another new thing we need to add to our app is live animated
 
 **Highlights tab (finished matches)**
 - A finished match scored ball by ball has tabs Scorecard · **Highlights** · Commentary (matches that only have an uploaded scorecard have no balls, so no Highlights tab).
-- One line per moment, innings by innings, with the over.ball and the score at that moment: every wicket ("OUT! Aneesh b Player 6 for 10"), six, four, fifty / hundred (150, 200), five wickets, **hat-trick** (3 of a bowler's wickets on his balls in a row - run outs don't count, wides / no balls don't break it) and the winning moment 🏆.
+- One line per moment, innings by innings, with the over.ball and the score at that moment: every wicket ("OUT! Aneesh b Player 6 for 10"), six, four, FIFTY / HUNDRED / 150 UP / DOUBLE HUNDRED with the batter's score (Dec 28 2026: 150 was wrongly called "HUNDRED"), five wickets, **hat-trick** (3 of a bowler's wickets on his balls in a row - run outs don't count, wides / no balls don't break it) and the winning moment 🏆.
 - Filters: All / Wickets / Sixes / Fours / Milestones (with counts). The link `/live/{id}#highlights` opens straight on Highlights.
 - **📋 Copy for WhatsApp**: copies the match, the result, the highlights shown (with the filter) and the match link as plain text.
 
 Checked: the counts of sixes, fours and wickets in Highlights equal the scorecard's (e.g. Heartlake v GT: 9 sixes, 12 fours, 4 wickets); the card played FOUR → dot → SIX → wide in order when four balls came between refreshes. QA F137-F138.
 
+## League registration and fees
+
+Dec 29 2026 - the last part of the league plan ("registration, roles and fees"). Like every league rule, nothing is fixed in the code: the league admin sets these in the league's rules ("Registration and fees") before he starts the league, and the form starts empty.
+
+**The rules**
+- **Clubs can ask to join** - yes / no. With no, the league admin adds the clubs himself (as before).
+- **Registration closes** - the same date as the squads' registration deadline (shown as "Registration closes (clubs and squads)").
+- **Entry fee per team** - an amount, 0 = free. With a fee he also enters the **currency** (3 letters, e.g. CAD), the date it's **due by**, and whether **every team must have paid before the league starts** (yes / no). With 0 none of these are asked.
+
+**Asking to join** (club admins)
+- A club admin opens /leagues; a league that takes requests shows **Join this league**: pick his club (only clubs he is admin of and that aren't in the league yet), an optional note, **Ask to join**.
+- Only while the league is being set up and until the registration deadline; one waiting request per club; he can **Take back** a waiting request.
+- He sees what happened: Waiting for the league admin / Approved / Turned down - with the league admin's reason; after being turned down he may ask again.
+- Other clubs don't see his request. Visitors see "Clubs can ask to join until ...".
+
+**Answering** (league admin / superadmin)
+- **Requests to join (N waiting)**: each with the club's note; **Approve** into a group (the club goes into it, same checks as Add club) or **Turn down** with a reason. Adding a club by hand also answers its waiting request.
+- The Start checklist shows "Answer the requests to join (N waiting)" until none are waiting.
+
+**Entry fees** (recorded, not paid through the app)
+- Teams pay the league directly (cash, e-Transfer...). The league admin records each team in **Entry fees (N of M paid)**: amount, date paid, how, reference (optional) - **Mark paid** / **Save** / **Mark not paid**. A part payment is recorded with a note ("less than the fee").
+- With "must pay before the league starts" the Start checklist has "Every team has paid the entry fee (N not yet)" and Start is refused until then.
+- Who sees what: everyone sees the fee in the rules; the league admins see every team's record; a club's admins / captains see only their own team ("Your entry fee") and can't change it; visitors see no payments.
+- Taking payments online (cards) is not built: it needs a payment-service account (e.g. Stripe) and a decision on its fees. The records above would stay as they are if it is added later.
+
+APIs: `POST /api/leagues/{id}/join-requests`, `DELETE /api/leagues/{id}/join-requests/{club_id}` (take back), `POST .../join-requests/{club_id}/approve` (group_id), `POST .../join-requests/{club_id}/reject` (reason), `POST /api/leagues/{id}/fees/{club_id}` (paid, amount, paid_on, method, reference). `GET /api/leagues/{id}` has `registration` (open, deadline, requests, can_ask, fee, currency, fee_due_date, fee_required_before_start, fees). Tables `league_join_requests`, `league_fees` (removed with the league). Every request, decision and fee change is in the audit log.
+
+Tests: `tests/test_league_engine.py` (registration and fee rules); QA F139-F140.
+
 ## Change log
 
+- 2026-12-29: **League registration and fees** - the last part of the league plan: the league admin decides whether clubs can ask to join and sets the entry fee (0 = free), currency, due date and "must pay before start"; club admins ask to join (note, take back), the league admin approves into a group or turns down with a reason; fees are recorded per team (amount, date, how, reference) and can block Start. README "League registration and fees"; QA F139-F140.
+- 2026-12-28: **Checked every change line by line (all work since Dec 10) and fixed**: in a "no transfers" league a player could be taken out of one squad and put in another after Start (now counted as a transfer); Highlights called 150 "HUNDRED" (now 150 UP / DOUBLE HUNDRED); the ball card showed "Wide" for a stumping off a wide (now OUT!); "Who can play" showed to people who may not see it; match centre showed Edit scorecard to people who can't edit and twice for uploaded matches; availability cards put the opponent / venue on the page without making them safe text; "Google / Apple" wording left after Apple was switched off; figures from a rejected upload could still lock a match. Also re-tested Google sign-in buttons, register, rankings tabs, player page and availability. README "League rules, squads, playoffs and stats", "Live ball cards and highlights", "Uploaded matches: no ball-by-ball editing"; QA F131, F136-F138.
+- 2026-12-28: **Tested everything again with screenshots - fixed**: match centre showed the old score boxes, buttons and the ball-by-ball console for an uploaded match (now only the note + Edit scorecard); a finished league could still have results / matches changed (now refused, buttons hidden, not offered in pickers); rules summary said "Points: Points:"; award rules said "1 overs / 1 wickets"; award tables grew past 5 rows on ties (now "+N more on ..."). README "League rules, squads, playoffs and stats", "Uploaded matches: no ball-by-ball editing"; QA F133, F136.
+- 2026-12-28: **Edit scorecard of an uploaded match opens its own editor** (Amit: "Edit scorecard link is taking to some old page ... Please be consistent"): Score page, Home and the match centre all go to `/scorecards/<id>?preview=1&edit=1` with the editor open (same page as "Fix or delete this scorecard"); the old match-centre score forms are locked for uploaded matches. README "Uploaded matches: no ball-by-ball editing"; QA F136.
 - 2026-12-28: **Live ball cards and highlights** (Amit: "live animated game play ball by ball ... highlights"): animated ball card on the Live tab (every new ball pops in, several play in order, score after each ball, optional sound); Highlights tab on finished matches (wickets, sixes, fours, fifties / hundreds, five wickets, hat-tricks, the winning moment; filters; Copy for WhatsApp). README "Live ball cards and highlights"; QA F137-F138.
 - 2026-12-28: **Uploaded matches can't be edited ball by ball** (Amit: "this would corrupt the scorecard"): line-ups / scoring / ball edits / AI scorer refused for a match whose scorecard was uploaded (and has no balls); the Score page shows View / Edit scorecard instead; Home and the match centre no longer show the ball-by-ball edit links for them. README "Uploaded matches: no ball-by-ball editing"; QA F136.
 - 2026-12-28: **Ads on phones** (Amit: the Visit website button was taking over the screen): phones no longer show the website button - the picture opens the website; Call stays; an ad with only a picture and a website is just the picture. `advertisements.js` (cache version 20261228phonelink on Home, Live scores, player page, match page). README "Ads look"; QA F127.

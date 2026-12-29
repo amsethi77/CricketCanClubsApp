@@ -38,8 +38,8 @@
     @media (max-width:900px) { .cc-ad-dashboard-card { grid-template-columns:34% 46% 20%; } .cc-ad-dashboard-copy { padding:10px 14px; } .cc-ad-dashboard-cta { max-width:150px; } }
     /* Dec 21 2026 (Amit: "We have to improve the Ad's look and feel on dashboard, live score and player profile pages";
        then "improve it more"): the ad card in the app's look - the picture whole on a soft blurred copy of itself (no
-       white bars), the name and place written on the picture, a "Sponsored" tag, the offer and Call / website buttons
-       under it; several ads fade from one to the next with dots, a thin timer line and a swipe. README "Ads look". */
+       white bars, never covered by text), a "Sponsored" tag, the name, offer and Call / website buttons under it (on a
+       phone the picture itself opens the website - no website button, Dec 28 2026); several ads fade from one to the next with dots, a thin timer line and a swipe. README "Ads look". */
     .cc-adx { position:relative; display:grid; grid-template-columns:minmax(0,1fr); overflow:hidden; border-radius:22px; background:#fff; border:1px solid #e8edf5; box-shadow:0 10px 28px rgba(15,23,42,.10); color:#0f172a; animation:ccAdIn .5s ease; transition:transform .2s ease, box-shadow .2s ease; touch-action:pan-y; }
     @keyframes ccAdIn { from { opacity:0; transform:translateY(6px) scale(.99); } to { opacity:1; transform:none; } }
     .cc-adx-media { position:relative; display:block; height:180px; overflow:hidden; background:#0f172a; text-decoration:none; color:#fff; }

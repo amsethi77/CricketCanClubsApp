@@ -343,7 +343,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       oauthInfo = await getJson(`/api/auth/oauth/pending?ticket=${encodeURIComponent(oauthTicket)}`);
     } catch (error) {
-      setStatus(`❌ ${error.message || "Your Google / Apple sign-in expired. Tap the button again."}`, "error");
+      setStatus(`❌ ${error.message || "Your Google sign-in expired. Tap Continue with Google again."}`, "error");
       return;
     }
     document.querySelectorAll("[data-oauth-buttons]").forEach((slot) => slot.remove());

@@ -63,9 +63,11 @@ _POINT_FIELDS = {
 _BOOL_FIELDS = {
     "nrr_all_out_full_overs": "An all-out side counts as batting its full overs (net run rate)",
     "allow_eligibility_exceptions": "League admin may let an ineligible player play a playoff (with a reason)",
+    # Dec 29 2026 (registration and fees - README "League registration and fees")
+    "registration_open": "Clubs can ask to join this league",
 }
 _DATE_FIELDS = {"registration_deadline": "Registration deadline", "start_date": "Start date", "end_date": "End date"}
-REQUIRED_FIELDS = ["format", *_INT_FIELDS, *_POINT_FIELDS, "tie_breakers", *_BOOL_FIELDS, "playoff_format", "transfer_rule", *_DATE_FIELDS]
+REQUIRED_FIELDS = ["format", *_INT_FIELDS, *_POINT_FIELDS, "tie_breakers", *_BOOL_FIELDS, "playoff_format", "transfer_rule", *_DATE_FIELDS, "entry_fee"]
 
 
 def _is_blank(value: Any) -> bool:
@@ -174,6 +176,36 @@ def validate_settings(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
             problems.append(f"{label}: enter a date (YYYY-MM-DD).")
         else:
             out[name] = value
+    # Dec 29 2026: the entry fee per team (0 = free). With a fee the league admin also gives the currency, the date
+    # it is due and whether every team must have paid before the league can start. Nothing is filled in for him.
+    fee_text = str(raw.get("entry_fee") if raw.get("entry_fee") is not None else "").strip()
+    if fee_text == "":
+        problems.append("Enter: Entry fee per team (0 if it's free).")
+    else:
+        try:
+            fee = round(float(fee_text), 2)
+        except ValueError:
+            fee = -1
+        if not (0 <= fee <= 100000):
+            problems.append("Entry fee per team: enter an amount from 0 to 100000.")
+        else:
+            out["entry_fee"] = int(fee) if fee == int(fee) else fee
+            if fee > 0:
+                currency = str(raw.get("fee_currency") or "").strip().upper()
+                if not (len(currency) == 3 and currency.isalpha()):
+                    problems.append("Fee currency: enter the 3-letter code, e.g. CAD.")
+                else:
+                    out["fee_currency"] = currency
+                due = _as_date(raw.get("fee_due_date"))
+                if not due:
+                    problems.append("Enter the date the entry fee is due (YYYY-MM-DD).")
+                else:
+                    out["fee_due_date"] = due
+                must = raw.get("fee_required_before_start")
+                if isinstance(must, bool) or str(must).strip().lower() in {"true", "false", "yes", "no", "1", "0"}:
+                    out["fee_required_before_start"] = must if isinstance(must, bool) else str(must).strip().lower() in {"true", "yes", "1"}
+                else:
+                    problems.append("Choose yes or no: every team must have paid before the league starts.")
     if transfer == "before_deadline":
         deadline = _as_date(raw.get("transfer_deadline"))
         if not deadline:
@@ -488,17 +520,20 @@ def leaderboards(stats: dict[str, dict[str, Any]], settings: dict[str, Any], top
             out.append({"rank": rank, "key": item["key"], "name": item["name"], "team": item["team"], "value": value(item)})
         return {"key": key, "title": title, "unit": unit, "rule": rule, "rows": out}
 
+    def at_least(n: int, word: str, plural: str = "") -> str:
+        return f"{n} {word if n == 1 else (plural or word + 's')}"
+
     return [
         board("runs", "Most runs", "runs", lambda i: i["runs"] > 0, lambda i: i["runs"]),
         board("wickets", "Most wickets", "wickets", lambda i: i["wickets"] > 0, lambda i: i["wickets"]),
         board("batting_average", "Best batting average", "average", lambda i: i["innings"] >= settings["award_min_innings"] and i["outs"] > 0, lambda i: i["batting_average"],
-              rule=f"at least {settings['award_min_innings']} innings"),
+              rule=f"at least {at_least(settings['award_min_innings'], 'innings', 'innings')}"),
         board("strike_rate", "Best strike rate", "per 100 balls", lambda i: i["innings"] >= settings["award_min_innings"] and i["balls"] >= max(settings["award_min_balls"], 1), lambda i: i["strike_rate"],
-              rule=f"at least {settings['award_min_innings']} innings and {settings['award_min_balls']} balls"),
+              rule=f"at least {at_least(settings['award_min_innings'], 'innings', 'innings')} and {at_least(settings['award_min_balls'], 'ball')}"),
         board("economy", "Best economy", "runs an over", lambda i: i["bowl_balls"] >= max(min_overs_balls, 1), lambda i: i["economy"], low_is_good=True,
-              rule=f"at least {settings['award_min_overs']} overs"),
+              rule=f"at least {at_least(settings['award_min_overs'], 'over')}"),
         board("bowling_average", "Best bowling average", "runs a wicket", lambda i: i["wickets"] >= max(settings["award_min_wickets"], 1), lambda i: i["bowling_average"], low_is_good=True,
-              rule=f"at least {settings['award_min_wickets']} wickets"),
+              rule=f"at least {at_least(settings['award_min_wickets'], 'wicket')}"),
         board("fielding", "Best fielder", "catches, stumpings, run outs", lambda i: i["dismissals"] > 0, lambda i: i["dismissals"]),
         board("player_of_match", "Most Player of the Match awards", "awards", lambda i: i["player_of_match"] > 0, lambda i: i["player_of_match"]),
     ]

@@ -280,7 +280,7 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | POST | `/api/clubs/{club_id}/settings` | Save Club Settings |
 | GET | `/api/public/clubs` | Read-only club directory for the public Clubs page (no player contact details). |
 
-### Leagues (31)
+### Leagues (36)
 
 | Method | Path | What it does |
 | --- | --- | --- |
@@ -300,9 +300,14 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/leagues/{league_id}/candidates` | Played matches between two of the league's teams that aren't in any league yet (league admin 'Add a played match'). |
 | GET | `/api/leagues/{league_id}/eligibility` | Who may play a playoff game: the league's number of league games actually played (on a scorecard - batted, |
 | POST | `/api/leagues/{league_id}/eligibility/exception` | Add League Exception |
+| POST | `/api/leagues/{league_id}/fees/{club_id}` | Record League Fee |
 | POST | `/api/leagues/{league_id}/finish` | A league without playoffs: the top of the confirmed table is champion. |
 | POST | `/api/leagues/{league_id}/fixtures/generate` | Generate League Fixtures |
 | POST | `/api/leagues/{league_id}/groups` | Add League Group |
+| POST | `/api/leagues/{league_id}/join-requests` | Ask To Join League |
+| DELETE | `/api/leagues/{league_id}/join-requests/{club_id}` | Withdraw Join Request |
+| POST | `/api/leagues/{league_id}/join-requests/{club_id}/approve` | Approve Join Request |
+| POST | `/api/leagues/{league_id}/join-requests/{club_id}/reject` | Reject Join Request |
 | POST | `/api/leagues/{league_id}/matches` | Add League Match |
 | DELETE | `/api/leagues/{league_id}/matches/{match_ref}` | Remove League Match |
 | POST | `/api/leagues/{league_id}/player-of-series` | Set Player Of Series |
@@ -364,4 +369,4 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/tour` | Tour Status |
 | POST | `/api/tour/seen` | Tour Seen |
 
-217 APIs.
+222 APIs.

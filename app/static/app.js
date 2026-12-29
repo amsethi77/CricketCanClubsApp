@@ -2423,8 +2423,8 @@ function setScorebookEditable(enabled, reason = "", match = null) {
       <article class="detail-card locked-card">
         <strong>Scoring locked</strong>
         <p>${escapeHtml(reason || "Live scoring is only available on match day.")}</p>
-        <small>${editLink ? "Correct saved deliveries in the authorized editor." : match?.uploaded_scorecard_url ? "This match's scorecard was uploaded - correct it with the scorecard form, not ball by ball." : "Ball-by-ball logging opens on the match date."}</small>
-        ${editLink}
+        <small>${editLink ? "Correct saved deliveries in the authorized editor." : match?.uploaded_scorecard_url ? "This match's scorecard was uploaded - it is corrected on its scorecard page, not ball by ball." : "Ball-by-ball logging opens on the match date."}</small>
+        ${editLink}${!editLink && match?.uploaded_scorecard_url ? (canEditMatchScorecard(match) && match.uploaded_scorecard_edit_url ? `<a class="secondary-button" href="${escapeHtml(match.uploaded_scorecard_edit_url)}">✏️ Edit scorecard</a>` : `<a class="secondary-button" href="${escapeHtml(match.uploaded_scorecard_url)}">View scorecard</a>`) : ""}
       </article>
     `;
   }
@@ -3209,10 +3209,17 @@ function renderFormValues(match) {
 // Past matches allow authorized scorecard and delivery corrections; other match actions remain locked.
 function applyPastMatchLock(match) {
   const locked = isPastFixture(match);
-  const scorecardLocked = locked && !canEditMatchScorecard(match);
+  // Dec 28 2026 (Amit: "It should take to edit page for uploaded scorecards. Please be consistent"): a match whose
+  // scorecard was uploaded is corrected on that scorecard's own edit page only - these old forms are locked for it.
+  const uploaded = Boolean(match?.uploaded_scorecard_url);
+  const scorecardLocked = (locked && !canEditMatchScorecard(match)) || uploaded;
+  // the ball-by-ball console (live board, set-up + ball entry, "offline recovery") is not for an uploaded match either
+  document.querySelectorAll(".scorebook-shell, #scorebookLiveBoard").forEach((shell) => {
+    shell.style.display = uploaded ? "none" : "";
+  });
   [
     [elements.scoreForm, scorecardLocked],
-    [elements.performanceForm, locked],
+    [elements.performanceForm, locked || uploaded],
     [elements.commentaryForm, locked],
   ].filter(([form]) => form).forEach(([form, shouldLock]) => {
     form.querySelectorAll("input, select, textarea, button").forEach((control) => {
@@ -3224,14 +3231,42 @@ function applyPastMatchLock(match) {
         delete control.dataset.pastLocked;
       }
     });
+    // Dec 28 2026: for an uploaded match only the note and its Edit scorecard button show - the old boxes are hidden
+    const hideForUpload = uploaded && form !== elements.commentaryForm;
+    Array.from(form.children).forEach((child) => {
+      if (child.classList.contains("past-lock-note")) return;
+      // style.display (not .hidden): buttons' own display rule would win over the hidden attribute
+      if (hideForUpload && !child.dataset.uploadHidden) {
+        child.dataset.uploadHidden = child.style.display || "-";
+        child.style.display = "none";
+      } else if (!hideForUpload && child.dataset.uploadHidden) {
+        child.style.display = child.dataset.uploadHidden === "-" ? "" : child.dataset.uploadHidden;
+        delete child.dataset.uploadHidden;
+      }
+    });
     let note = form.querySelector(".past-lock-note");
-    if (shouldLock && !note) {
-      note = document.createElement("p");
-      note.className = "mode-note past-lock-note";
-      note.textContent = form === elements.scoreForm
-        ? "This match has been played. Authorized scorers can correct the summary or open the live-style ball-by-ball editor."
-        : "This match has been played, so this form is locked.";
-      form.prepend(note);
+    if (shouldLock) {
+      if (!note) {
+        note = document.createElement("p");
+        note.className = "mode-note past-lock-note";
+        form.prepend(note);
+      }
+      if (uploaded && form === elements.scoreForm) {
+        // the Edit button only for people who may edit it; everyone else gets View scorecard
+        const canFix = canEditMatchScorecard(match) && match.uploaded_scorecard_edit_url;
+        note.innerHTML = canFix
+          ? `This match's scorecard was uploaded, so it is corrected on its scorecard page (not here, and not ball by ball). <a class="secondary-button" href="${escapeHtml(match.uploaded_scorecard_edit_url)}">✏️ Edit scorecard</a>`
+          : `This match's scorecard was uploaded. <a class="secondary-button" href="${escapeHtml(match.uploaded_scorecard_url)}">View scorecard</a>`;
+        note.style.gridColumn = "1 / -1";
+      } else if (uploaded && form === elements.performanceForm) {
+        note.style.gridColumn = "1 / -1";
+        note.textContent = "The player figures come from the uploaded scorecard.";
+      } else {
+        note.style.gridColumn = "";
+        note.textContent = form === elements.scoreForm
+          ? "This match has been played. Authorized scorers can correct the summary or open the live-style ball-by-ball editor."
+          : "This match has been played, so this form is locked.";
+      }
     } else if (!shouldLock && note) {
       note.remove();
     }

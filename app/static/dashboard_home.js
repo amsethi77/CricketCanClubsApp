@@ -88,7 +88,8 @@
       const payload = await response.json();
       // Dec 28 2026 (Amit): an uploaded match gets Edit scorecard but no Edit ball-by-ball
       if (!payload.can_edit_scorebook) return false;
-      return payload.uploaded_scorecard_url ? "summary" : true;
+      // its Edit scorecard goes to the uploaded scorecard's own edit page (Amit: "Please be consistent")
+      return payload.uploaded_scorecard_url ? { uploaded: true, editUrl: payload.uploaded_scorecard_edit_url || "" } : true;
     } catch (error) {
       console.error("Could not check match scorebook permissions.", error);
       return false;
@@ -210,7 +211,7 @@
         <p class="home-strip-note">${esc(m.note)}</p>
       </a>`;
     if (!canEdit) return scorecard;
-    const editHref = `/dashboard/widgets/match-center?focus_club_id=${encodeURIComponent(m.club)}&match_id=${encodeURIComponent(m.id)}#selectedAvailabilityTitle`;
+    const editHref = m.uploadedEditUrl || `/dashboard/widgets/match-center?focus_club_id=${encodeURIComponent(m.club)}&match_id=${encodeURIComponent(m.id)}#selectedAvailabilityTitle`;
     const ballEditHref = `/score?match=${encodeURIComponent(m.id)}&edit=1`;
     return `<div class="home-match-card-wrap">${scorecard}<div class="home-match-actions">
       <a class="home-match-edit-link" href="${esc(editHref)}">Edit scorecard</a>
@@ -462,8 +463,11 @@
     const selected = selectHome(bundle);
     selected.items.forEach((match) => {
       if (match.kind === "result") {
-        match.canEditScorebook = Boolean(bundle.editable?.[match.id]);
-        match.ballByBallLocked = bundle.editable?.[match.id] === "summary";
+        const editable = bundle.editable?.[match.id];
+        match.ballByBallLocked = Boolean(editable && editable.uploaded);
+        match.uploadedEditUrl = (editable && editable.editUrl) || "";
+        // an uploaded match: Edit scorecard only when that person may edit the uploaded scorecard
+        match.canEditScorebook = match.ballByBallLocked ? Boolean(match.uploadedEditUrl) : Boolean(editable);
       }
     });
     items = selected.items;

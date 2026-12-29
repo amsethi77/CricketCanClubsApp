@@ -63,3 +63,12 @@ def test_copy_of_fixture_checks_the_stored_one():
     """The dashboard sends copies of fixtures (without balls); the stored fixture decides."""
     s = store(balls=True)
     assert m._uploaded_scorecard_url(s, {"id": "fx1"}) == ""
+
+
+def test_edit_link_is_the_uploaded_scorecards_own_edit_page():
+    """Dec 28 2026 (Amit: "Edit scorecard link is taking to some old page. It should take to edit page for uploaded
+    scorecards. Please be consistent"): the same page as the scorecard's own "Fix or delete this scorecard"."""
+    assert m._uploaded_scorecard_edit_url("/scorecards/a-up1") == "/scorecards/up1?preview=1&edit=1"
+    assert m._uploaded_scorecard_edit_url("/scorecards") == ""
+    assert m._uploaded_scorecard_edit_url("") == ""
+    assert m._uploaded_scorecard_edit_url_for(None, "/scorecards/a-up1") == ""  # signed out: no link

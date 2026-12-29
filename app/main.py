@@ -1979,6 +1979,7 @@ def current_dashboard(
             for fixture in dashboard.get(key) or []:
                 if isinstance(fixture, dict) and fixture.get("id"):
                     fixture["uploaded_scorecard_url"] = _uploaded_scorecard_url(store, fixture)
+                    fixture["uploaded_scorecard_edit_url"] = _uploaded_scorecard_edit_url(fixture["uploaded_scorecard_url"])
     except Exception:
         logger.exception("Dashboard: uploaded scorecard links skipped")
     return dashboard
@@ -9243,7 +9244,7 @@ def _admin_center_html(request: Request) -> HTMLResponse:
         </div>
         <script src="/assets/multipage.js?v=20261201tableguard"></script>
         <script src="/assets/scorecard_view.js?v=20261120a"></script>
-        <script src="/assets/scorecard.js?v=20261123a"></script>
+        <script src="/assets/scorecard.js?v=20261228editlink"></script>
         <script src="/assets/admin_center.js?v=20261204adoptional"></script>
         <script src="/assets/admin_whatsapp.js?v=20261117b"></script>
         <script src="/assets/admin_reread.js?v=20261024a"></script>
@@ -10943,7 +10944,7 @@ def oauth_callback_post(
 def oauth_pending(request: Request, ticket: str = "") -> dict[str, Any]:
     pending = _oauth_pending_get(ticket, browser=request.cookies.get(_OAUTH_BROWSER_COOKIE))
     if not pending:
-        raise HTTPException(status_code=404, detail="Your Google / Apple sign-in expired. Tap Continue with Google or Apple again.")
+        raise HTTPException(status_code=404, detail="Your Google sign-in expired. Tap Continue with Google again.")
     store = _safe_load_store_for_auth("oauth.pending")
     member = next((item for item in store.get("members", []) or [] if str(item.get("id") or "") == str(pending.get("member_id") or "")), None) if pending.get("member_id") else None
     club = _primary_club_for_member(store, member) if member else None
@@ -11014,7 +11015,7 @@ def register(request: RegisterRequest, response: Response, http_request: Request
             if str(request.oauth_ticket or "").strip() else None
         )
         if str(request.oauth_ticket or "").strip() and not oauth_pending:
-            raise HTTPException(status_code=400, detail="Your Google / Apple sign-in expired. Tap Continue with Google or Apple again.")
+            raise HTTPException(status_code=400, detail="Your Google sign-in expired. Tap Continue with Google again.")
         if oauth_pending:
             if oauth_pending["email"] and oauth_pending["email_verified"]:
                 request.email = oauth_pending["email"]
@@ -14042,6 +14043,7 @@ def _league_db() -> sqlite3.Connection:
             match_ref TEXT PRIMARY KEY, league_id TEXT NOT NULL, added_at TEXT NOT NULL DEFAULT '', added_by TEXT NOT NULL DEFAULT '');
         """
     )
+    _league_v3_tables(connection)  # Dec 29 2026: registration requests and fees (README "League registration and fees")
     _league_v2_tables(connection)  # Dec 27 2026: rules, admins, squads, playoffs (README "League rules, squads, playoffs and stats")
     return connection
 
@@ -14238,7 +14240,10 @@ def league_choices(club_id: str = "") -> dict[str, Any]:
     for league in leagues:
         if club_id and not any(club_id in group["club_ids"] for group in league["groups"]):
             continue
-        settings = _league_context(league["id"])["settings"] or {}
+        context = _league_context(league["id"])
+        if _league_status(context) == "completed":
+            continue  # Dec 28 2026: a finished league takes no more matches
+        settings = context["settings"] or {}
         out.append({"id": league["id"], "name": league["name"], "season": league.get("season") or "", "overs": settings.get("overs")})
     return {"leagues": out}
 
@@ -14280,7 +14285,7 @@ def delete_league(league_id: str, x_auth_token: str | None = Header(default=None
             connection.execute("DELETE FROM league_group_teams WHERE group_id = ?", (group_id,))
         connection.execute("DELETE FROM league_groups WHERE league_id = ?", (league_id,))
         connection.execute("DELETE FROM league_matches WHERE league_id = ?", (league_id,))
-        for table in ("league_settings", "league_state", "league_admins", "league_squads", "league_playoffs", "league_results", "league_exceptions"):
+        for table in ("league_settings", "league_state", "league_admins", "league_squads", "league_playoffs", "league_results", "league_exceptions", "league_squad_left", "league_join_requests", "league_fees"):
             connection.execute(f"DELETE FROM {table} WHERE league_id = ?", (league_id,))
         if not connection.execute("DELETE FROM leagues WHERE id = ?", (league_id,)).rowcount:
             raise HTTPException(status_code=404, detail="League not found.")
@@ -14340,6 +14345,9 @@ def add_league_team(group_id: str, request: LeagueTeamRequest, x_auth_token: str
         if clash:
             raise HTTPException(status_code=409, detail=f"{club.get('name')} is already in group {clash['name']} of this league.")
         connection.execute("INSERT INTO league_group_teams (group_id, club_id) VALUES (?, ?)", (group_id, request.club_id))
+        # Dec 29 2026: a waiting request to join from this club is answered by adding it
+        connection.execute("UPDATE league_join_requests SET status = 'approved', decided_at = ? WHERE league_id = ? AND club_id = ? AND status = 'pending'",
+                           (now_iso(), group["league_id"], request.club_id))
     return {"message": f"{club.get('name')} added to group {group['name']}."}
 
 
@@ -14375,11 +14383,19 @@ def _check_league_for_club(league_id: str, club_id: str) -> None:
         raise HTTPException(status_code=404, detail="That league no longer exists. Pick another league or none.")
     if club_id and not any(club_id in group["club_ids"] for group in leagues[0]["groups"]):
         raise HTTPException(status_code=400, detail=f"Your club isn't in a group of '{leagues[0]['name']}'. Ask the superadmin to add it, or pick no league.")
+    _league_refuse_if_finished(league_id)
+
+
+def _league_refuse_if_finished(league_id: str) -> None:
+    """Dec 28 2026: a finished league (champion decided) is history - its matches and results don't change."""
+    if _league_status(_league_context(league_id)) == "completed":
+        raise HTTPException(status_code=400, detail="This league is finished - its matches and results can't change now.")
 
 
 @app.post("/api/leagues/{league_id}/matches")
 def add_league_match(league_id: str, request: LeagueMatchRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
     user_row = _require_league_manager(x_auth_token, league_id)
+    _league_refuse_if_finished(league_id)
     if not _league_match_info(load_store(), request.match_ref):
         raise HTTPException(status_code=404, detail="Match not found.")
     _link_match_to_league(league_id, request.match_ref, _league_actor(user_row))
@@ -14389,6 +14405,7 @@ def add_league_match(league_id: str, request: LeagueMatchRequest, x_auth_token: 
 @app.delete("/api/leagues/{league_id}/matches/{match_ref}")
 def remove_league_match(league_id: str, match_ref: str, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
     _require_league_manager(x_auth_token, league_id)
+    _league_refuse_if_finished(league_id)
     with _league_db() as connection:
         connection.execute("DELETE FROM league_matches WHERE league_id = ? AND match_ref = ?", (league_id, match_ref))
     return {"message": "Match taken out of the league (the match itself is not deleted)."}
@@ -14491,6 +14508,9 @@ def _league_v2_tables(connection: sqlite3.Connection) -> None:
         CREATE TABLE IF NOT EXISTS league_results (
             match_ref TEXT PRIMARY KEY, league_id TEXT NOT NULL, kind TEXT NOT NULL, winner_club_id TEXT NOT NULL DEFAULT '',
             reason TEXT NOT NULL DEFAULT '', set_by TEXT NOT NULL DEFAULT '', set_at TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS league_squad_left (
+            league_id TEXT NOT NULL, member_id TEXT NOT NULL, club_id TEXT NOT NULL, left_at TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (league_id, member_id));
         CREATE TABLE IF NOT EXISTS league_exceptions (
             league_id TEXT NOT NULL, member_id TEXT NOT NULL, reason TEXT NOT NULL, set_by TEXT NOT NULL DEFAULT '',
             set_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (league_id, member_id));
@@ -14514,8 +14534,11 @@ def _league_context(league_id: str) -> dict[str, Any]:
         admins = [dict(item) for item in connection.execute(
             "SELECT a.user_id, u.display_name FROM league_admins a LEFT JOIN app_users u ON u.id = a.user_id WHERE a.league_id = ? ORDER BY a.added_at", (league_id,))]
         exceptions = {item["member_id"]: dict(item) for item in connection.execute("SELECT * FROM league_exceptions WHERE league_id = ?", (league_id,))}
+        join_requests = [dict(item) for item in connection.execute("SELECT * FROM league_join_requests WHERE league_id = ? ORDER BY requested_at", (league_id,))]
+        fees = {item["club_id"]: dict(item) for item in connection.execute("SELECT * FROM league_fees WHERE league_id = ?", (league_id,))}
     return {"settings": settings, "settings_version": int(row["version"]) if row else 0, "state": dict(state) if state else {"status": "setup"},
-            "playoffs": playoffs, "overrides": overrides, "squads": squads, "admins": admins, "exceptions": exceptions}
+            "playoffs": playoffs, "overrides": overrides, "squads": squads, "admins": admins, "exceptions": exceptions,
+            "join_requests": join_requests, "fees": fees}
 
 
 def _league_user(token: str | None) -> sqlite3.Row | None:
@@ -14694,6 +14717,9 @@ def _league_full(store: dict[str, Any], league: dict[str, Any], user_row: sqlite
         "player_of_series": {"key": pos_key, "name": str(pos_member.get("full_name") or pos_member.get("name") or pos_key), "note": context["state"].get("player_of_series_note") or ""} if pos_key else None,
         "leaderboards": leaderboards, "admins": [{"user_id": admin["user_id"], "name": admin["display_name"] or f"User {admin['user_id']}"} for admin in context["admins"]] if can_manage else [],
         "can_manage": can_manage, "is_superadmin": _is_superadmin_user(user_row), "squad_clubs": _league_squad_clubs(user_row, league, context),
+        # Dec 28 2026: "Who can play" only for those the eligibility list is for (same rule as its API)
+        "registration": _league_registration_payload(store, league, context, user_row, can_manage),
+        "can_see_eligibility": can_manage or bool(user_row and any(int(user_row["id"]) in _club_leader_user_ids(club_id) for group in league["groups"] for club_id in group["club_ids"])),
         "checklist": checklist, "ready_to_start": bool(checklist) and all(item["ok"] for item in checklist),
         "exceptions": [{"member_id": key, "reason": row["reason"]} for key, row in context["exceptions"].items()] if can_manage else [],
     }
@@ -14708,6 +14734,12 @@ def _league_checklist(league: dict[str, Any], context: dict[str, Any], squads: d
         no_captain = [club_id for club_id in teams if sum(1 for player in squads.get(club_id, []) if player["role"] == "captain") != 1]
         items.append({"ok": bool(teams) and not short, "text": f"Every squad has {settings['squad_min']}-{settings['squad_max']} players" + (f" ({len(short)} team(s) not yet)" if short else "")})
         items.append({"ok": bool(teams) and not no_captain, "text": "Every team has one captain" + (f" ({len(no_captain)} team(s) not yet)" if no_captain else "")})
+        if settings.get("entry_fee") and settings.get("fee_required_before_start"):  # Dec 29 2026
+            unpaid = [club_id for club_id in teams if not ((context.get("fees") or {}).get(club_id) or {}).get("paid")]
+            items.append({"ok": bool(teams) and not unpaid, "text": "Every team has paid the entry fee" + (f" ({len(unpaid)} team(s) not yet)" if unpaid else "")})
+        waiting = [row for row in context.get("join_requests") or [] if row["status"] == "pending"]
+        if waiting:
+            items.append({"ok": False, "text": f"Answer the requests to join ({len(waiting)} waiting)"})
     return items
 
 
@@ -14871,6 +14903,13 @@ def add_league_squad_player(league_id: str, club_id: str, request: LeagueSquadRe
     member_id = str(member.get("id") or "")
     name = str(member.get("full_name") or member.get("name") or "Player")
     current = next((row for row in context["squads"] if row["member_id"] == member_id), None)
+    if current is None and _league_status(context) != "setup":
+        # Dec 28 2026: taken out of another team's squad after Start, then added here = a transfer (rules apply)
+        with _league_db() as connection:
+            left = connection.execute("SELECT club_id FROM league_squad_left WHERE league_id = ? AND member_id = ?", (league_id, member_id)).fetchone()
+        if left and str(left["club_id"]) != club_id:
+            current = {"club_id": str(left["club_id"]), "member_id": member_id, "left": True}
+            request.move = True
     manager = _league_can_manage(user_row, league_id)
     today = datetime.now(ZoneInfo(APP_TIMEZONE)).date().isoformat()
     if current and current["club_id"] != club_id:
@@ -14912,6 +14951,9 @@ def remove_league_squad_player(league_id: str, club_id: str, member_id: str, req
         raise HTTPException(status_code=403, detail="You can't change this team's squad.")
     with _league_db() as connection:
         connection.execute("DELETE FROM league_squads WHERE league_id = ? AND club_id = ? AND member_id = ?", (league_id, club_id, member_id))
+        if _league_status(context) != "setup":
+            # Dec 28 2026: remembered, so putting him in another team later still counts as a transfer
+            connection.execute("INSERT OR REPLACE INTO league_squad_left (league_id, member_id, club_id, left_at) VALUES (?, ?, ?, ?)", (league_id, member_id, club_id, now_iso()))
     if _league_status(context) != "setup":
         _audit_event("league.squad_remove", "league", league_id, actor=user_row, details={"member_id": member_id, "club_id": club_id}, source="api")
     return {"message": "Player taken out of the squad."}
@@ -15005,6 +15047,7 @@ def generate_league_fixtures(league_id: str, request: LeagueFixturesRequest, x_a
 @app.post("/api/leagues/{league_id}/results")
 def set_league_result(league_id: str, request: LeagueResultRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
     user_row = _require_league_manager(x_auth_token, league_id)
+    _league_refuse_if_finished(league_id)
     league = _league_one(league_id)
     if request.match_ref not in league["match_refs"] and not any(slot["match_ref"] == request.match_ref for slot in _league_context(league_id)["playoffs"]):
         raise HTTPException(status_code=404, detail="That match isn't in this league.")
@@ -15189,6 +15232,208 @@ def league_player_stats(league_id: str) -> dict[str, Any]:
     payload = _league_payload(store, league)
     rows = sorted(_league_stats(store, payload).values(), key=lambda item: (-item["runs"], -item["wickets"], item["name"].casefold()))
     return {"players": [{key: value for key, value in row.items() if key != "match_ids"} for row in rows]}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# League registration and fees. Dec 29 2026 (the rest of the league plan: "registration, roles and fees"). README
+# "League registration and fees". Nothing is fixed in code - the league admin's rules say whether clubs may ask to join,
+# until when (the registration deadline), the entry fee per team (0 = free), its currency and due date, and whether every
+# team must have paid before the league can start.
+#   - A club admin asks to join for his club (with a note); he can take the request back while it waits.
+#   - The league admin (or superadmin) approves it - the club goes into the group he picks - or turns it down with a reason.
+#   - Fees are recorded, not taken online: the league admin marks a team paid (amount, date, how, reference) or not paid.
+#     Only the league admins and that club's admins / captains see a team's fee record.
+# ---------------------------------------------------------------------------------------------------------------
+def _league_v3_tables(connection: sqlite3.Connection) -> None:
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS league_join_requests (
+            league_id TEXT NOT NULL, club_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', message TEXT NOT NULL DEFAULT '',
+            requested_by TEXT NOT NULL DEFAULT '', requested_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '',
+            decided_at TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', PRIMARY KEY (league_id, club_id));
+        CREATE TABLE IF NOT EXISTS league_fees (
+            league_id TEXT NOT NULL, club_id TEXT NOT NULL, paid INTEGER NOT NULL DEFAULT 0, amount REAL, paid_on TEXT NOT NULL DEFAULT '',
+            method TEXT NOT NULL DEFAULT '', reference TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+            set_by TEXT NOT NULL DEFAULT '', set_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (league_id, club_id));
+        """
+    )
+
+
+def _league_club_admin_clubs(store: dict[str, Any], user_row: sqlite3.Row | None) -> list[str]:
+    """Clubs this person is a club admin of (who may ask for his club to join a league)."""
+    if not user_row:
+        return []
+    user_id = int(user_row["id"])
+    return [str(club.get("id") or "") for club in store.get("clubs", []) or [] if isinstance(club, dict) and user_id in _club_admin_user_ids(str(club.get("id") or ""))]
+
+
+def _league_registration_open(context: dict[str, Any]) -> tuple[bool, str]:
+    settings = context.get("settings") or {}
+    if not settings:
+        return False, "The league admin hasn't set this league's rules yet."
+    if not settings.get("registration_open"):
+        return False, "This league doesn't take requests to join."
+    if _league_status(context) != "setup":
+        return False, "The league has started."
+    if datetime.now(ZoneInfo(APP_TIMEZONE)).date().isoformat() > str(settings.get("registration_deadline") or ""):
+        return False, f"Registration closed on {settings.get('registration_deadline')}."
+    return True, ""
+
+
+def _league_registration_payload(store: dict[str, Any], league: dict[str, Any], context: dict[str, Any], user_row: sqlite3.Row | None, can_manage: bool) -> dict[str, Any]:
+    settings = context.get("settings") or {}
+    open_now, why = _league_registration_open(context)
+    in_league = {club_id for group in league["groups"] for club_id in group["club_ids"]}
+    clubs_by_id = {str(club.get("id") or ""): club for club in store.get("clubs", []) or [] if isinstance(club, dict)}
+    mine = set(_league_club_admin_clubs(store, user_row))
+    requests = []
+    for row in context.get("join_requests") or []:
+        if can_manage or row["club_id"] in mine:
+            requests.append({"club_id": row["club_id"], "club_name": str((clubs_by_id.get(row["club_id"]) or {}).get("name") or row["club_id"]),
+                             "status": row["status"], "message": row["message"], "reason": row["reason"], "requested_at": row["requested_at"], "decided_at": row["decided_at"]})
+    waiting = {row["club_id"] for row in context.get("join_requests") or [] if row["status"] == "pending"}
+    can_ask = [{"club_id": club_id, "club_name": str((clubs_by_id.get(club_id) or {}).get("name") or club_id)}
+               for club_id in sorted(mine) if club_id not in in_league and club_id not in waiting] if open_now else []
+    fees = []
+    fee = settings.get("entry_fee") or 0
+    leaders = {club_id for club_id in in_league if user_row and int(user_row["id"]) in _club_leader_user_ids(club_id)}
+    if fee:
+        for club_id in sorted(in_league, key=lambda item: str((clubs_by_id.get(item) or {}).get("name") or item).casefold()):
+            if not (can_manage or club_id in leaders):
+                continue
+            row = (context.get("fees") or {}).get(club_id) or {}
+            fees.append({"club_id": club_id, "club_name": str((clubs_by_id.get(club_id) or {}).get("name") or club_id), "paid": bool(row.get("paid")),
+                         "amount": row.get("amount"), "paid_on": row.get("paid_on") or "", "method": row.get("method") or "", "reference": row.get("reference") or "", "note": row.get("note") or ""})
+    return {"open": open_now, "closed_why": why, "deadline": settings.get("registration_deadline") or "", "requests": requests, "can_ask": can_ask,
+            "fee": fee, "currency": settings.get("fee_currency") or "", "fee_due_date": settings.get("fee_due_date") or "",
+            "fee_required_before_start": bool(settings.get("fee_required_before_start")), "fees": fees}
+
+
+class LeagueJoinRequest(BaseModel):
+    club_id: str = ""
+    message: str = ""
+
+
+class LeagueJoinDecision(BaseModel):
+    group_id: str = ""
+    reason: str = ""
+
+
+class LeagueFeeRequest(BaseModel):
+    paid: bool = False
+    amount: float | None = None
+    paid_on: str = ""
+    method: str = ""
+    reference: str = ""
+    note: str = ""
+
+
+@app.post("/api/leagues/{league_id}/join-requests")
+def ask_to_join_league(league_id: str, request: LeagueJoinRequest, http_request: Request, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _league_user(_auth_token_from_request(http_request, x_auth_token))
+    if not user_row:
+        raise HTTPException(status_code=401, detail="Sign in first.")
+    league = _league_one(league_id)
+    context = _league_context(league_id)
+    store = load_store()
+    club_id = str(request.club_id or "").strip()
+    if club_id not in _league_club_admin_clubs(store, user_row):
+        raise HTTPException(status_code=403, detail="Only a club admin of that club can ask for it to join.")
+    open_now, why = _league_registration_open(context)
+    if not open_now:
+        raise HTTPException(status_code=400, detail=why)
+    if any(club_id in group["club_ids"] for group in league["groups"]):
+        raise HTTPException(status_code=409, detail="Your club is already in this league.")
+    existing = next((row for row in context["join_requests"] if row["club_id"] == club_id), None)
+    if existing and existing["status"] == "pending":
+        raise HTTPException(status_code=409, detail="Your club's request is already waiting for the league admin.")
+    with _league_db() as connection:
+        connection.execute(
+            "INSERT OR REPLACE INTO league_join_requests (league_id, club_id, status, message, requested_by, requested_at) VALUES (?, ?, 'pending', ?, ?, ?)",
+            (league_id, club_id, " ".join(str(request.message or "").split())[:300], _league_actor(user_row), now_iso()),
+        )
+    _audit_event("league.join_request", "league", league_id, actor=user_row, club_id=club_id, details={"message": request.message}, source="api")
+    return {"message": "Request sent. The league admin will approve it or say why not."}
+
+
+@app.delete("/api/leagues/{league_id}/join-requests/{club_id}")
+def withdraw_join_request(league_id: str, club_id: str, http_request: Request, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _league_user(_auth_token_from_request(http_request, x_auth_token))
+    if not user_row:
+        raise HTTPException(status_code=401, detail="Sign in first.")
+    if club_id not in _league_club_admin_clubs(load_store(), user_row):
+        raise HTTPException(status_code=403, detail="Only a club admin of that club can take its request back.")
+    with _league_db() as connection:
+        if not connection.execute("DELETE FROM league_join_requests WHERE league_id = ? AND club_id = ? AND status = 'pending'", (league_id, club_id)).rowcount:
+            raise HTTPException(status_code=404, detail="There is no waiting request for your club.")
+    return {"message": "Request taken back."}
+
+
+@app.post("/api/leagues/{league_id}/join-requests/{club_id}/approve")
+def approve_join_request(league_id: str, club_id: str, request: LeagueJoinDecision, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _require_league_manager(x_auth_token, league_id)
+    _league_require_setup(league_id, "add teams")
+    context = _league_context(league_id)
+    row = next((item for item in context["join_requests"] if item["club_id"] == club_id and item["status"] == "pending"), None)
+    if not row:
+        raise HTTPException(status_code=404, detail="No waiting request from that club.")
+    with _league_db() as connection:
+        group = connection.execute("SELECT * FROM league_groups WHERE id = ? AND league_id = ?", (request.group_id, league_id)).fetchone()
+    if not group:
+        raise HTTPException(status_code=400, detail="Pick the group the club goes into.")
+    add_league_team(group["id"], LeagueTeamRequest(club_id=club_id), x_auth_token)  # same checks as Add club
+    with _league_db() as connection:
+        connection.execute("UPDATE league_join_requests SET status = 'approved', decided_by = ?, decided_at = ?, reason = '' WHERE league_id = ? AND club_id = ?",
+                           (_league_actor(user_row), now_iso(), league_id, club_id))
+    _audit_event("league.join_approved", "league", league_id, actor=user_row, club_id=club_id, details={"group": group["name"]}, source="api")
+    return {"message": f"Approved - the club is in group {group['name']}."}
+
+
+@app.post("/api/leagues/{league_id}/join-requests/{club_id}/reject")
+def reject_join_request(league_id: str, club_id: str, request: LeagueJoinDecision, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _require_league_manager(x_auth_token, league_id)
+    reason = " ".join(str(request.reason or "").split())
+    if len(reason) < 3:
+        raise HTTPException(status_code=400, detail="Write why (the club admin sees it).")
+    with _league_db() as connection:
+        if not connection.execute("UPDATE league_join_requests SET status = 'rejected', decided_by = ?, decided_at = ?, reason = ? WHERE league_id = ? AND club_id = ? AND status = 'pending'",
+                                  (_league_actor(user_row), now_iso(), reason[:300], league_id, club_id)).rowcount:
+            raise HTTPException(status_code=404, detail="No waiting request from that club.")
+    _audit_event("league.join_rejected", "league", league_id, actor=user_row, club_id=club_id, details={"reason": reason}, source="api")
+    return {"message": "Request turned down - the club admin sees your reason."}
+
+
+@app.post("/api/leagues/{league_id}/fees/{club_id}")
+def record_league_fee(league_id: str, club_id: str, request: LeagueFeeRequest, x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+    user_row = _require_league_manager(x_auth_token, league_id)
+    league = _league_one(league_id)
+    context = _league_context(league_id)
+    settings = context["settings"] or {}
+    if not settings.get("entry_fee"):
+        raise HTTPException(status_code=400, detail="This league has no entry fee.")
+    if not any(club_id in group["club_ids"] for group in league["groups"]):
+        raise HTTPException(status_code=404, detail="That club isn't in this league.")
+    if request.paid:
+        if request.amount is None or not (0 < float(request.amount) <= 100000):
+            raise HTTPException(status_code=400, detail="Enter the amount paid.")
+        paid_on = league_engine._as_date(request.paid_on)
+        if not paid_on:
+            raise HTTPException(status_code=400, detail="Enter the date it was paid (YYYY-MM-DD).")
+        if len(" ".join(str(request.method or "").split())) < 2:
+            raise HTTPException(status_code=400, detail="Write how it was paid (e.g. e-Transfer, cash).")
+    values = (int(bool(request.paid)), round(float(request.amount), 2) if request.paid else None, league_engine._as_date(request.paid_on) if request.paid else "",
+              " ".join(str(request.method or "").split())[:60] if request.paid else "", " ".join(str(request.reference or "").split())[:80] if request.paid else "",
+              " ".join(str(request.note or "").split())[:200], _league_actor(user_row), now_iso())
+    with _league_db() as connection:
+        connection.execute(
+            "INSERT INTO league_fees (league_id, club_id, paid, amount, paid_on, method, reference, note, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(league_id, club_id) DO UPDATE SET paid = excluded.paid, amount = excluded.amount, paid_on = excluded.paid_on, method = excluded.method, "
+            "reference = excluded.reference, note = excluded.note, set_by = excluded.set_by, set_at = excluded.set_at",
+            (league_id, club_id, *values),
+        )
+    _audit_event("league.fee", "league", league_id, actor=user_row, club_id=club_id, details={"paid": bool(request.paid), "amount": values[1], "method": values[3], "reference": values[4]}, source="api")
+    short = settings.get("entry_fee") and request.paid and float(request.amount or 0) < float(settings["entry_fee"])
+    return {"message": ("Marked paid." + (f" Note: less than the fee of {settings['entry_fee']} {settings.get('fee_currency', '')}." if short else "")) if request.paid else "Marked not paid."}
 
 
 # ---------------------------------------------------------------------------
@@ -19155,11 +19400,35 @@ def _uploaded_scorecard_url(store: dict[str, Any], match: dict[str, Any]) -> str
             continue
         if match_id in {str(upload.get("match_id") or "").strip(), str(upload.get("applied_to_match_id") or "").strip()}:
             return f"/scorecards/a-{_scorecard_text(upload.get('id'))}"
+    dead_uploads = {str(upload.get("id") or "") for upload in store.get("archive_uploads", []) or []
+                    if isinstance(upload, dict) and str(upload.get("status") or "").strip().lower() in {"rejected", "duplicate"}}
     for performance in fixture.get("performances", []) or []:
         if isinstance(performance, dict) and (performance.get("archive_upload_id") or str(performance.get("source") or "") == "archive-ocr"):
             upload_id = str(performance.get("archive_upload_id") or "")
+            if upload_id in dead_uploads:
+                continue  # figures left by a rejected / duplicate upload don't lock the match
             return f"/scorecards/a-{upload_id}" if upload_id else "/scorecards"
     return _past_fixture_scorecard_urls(store, [fixture]).get(match_id, "")
+
+
+def _uploaded_scorecard_edit_url(url: str) -> str:
+    """Dec 28 2026 (Amit: "Edit scorecard link is taking to some old page. It should take to edit page for uploaded
+    scorecards. Please be consistent"): the one edit page of an uploaded scorecard - its own page with the editor
+    open (/scorecards/<id>?preview=1&edit=1, the same page as "Fix or delete this scorecard")."""
+    match = re.match(r"^/scorecards/a-(.+)$", str(url or ""))
+    return f"/scorecards/{match.group(1)}?preview=1&edit=1" if match else ""
+
+
+def _uploaded_scorecard_edit_url_for(token: str | None, url: str) -> str:
+    """The edit link only for someone who may edit that uploaded scorecard (same check as its edit page)."""
+    edit_url = _uploaded_scorecard_edit_url(url)
+    if not edit_url or not token:
+        return ""
+    try:
+        _scorecard_upload_access(token, url.rsplit("/", 1)[-1])
+    except HTTPException:
+        return ""
+    return edit_url
 
 
 def _refuse_ball_by_ball_for_uploaded(store: dict[str, Any], match: dict[str, Any]) -> None:
@@ -19320,6 +19589,7 @@ def quick_score_state(match_id: str, x_auth_token: str | None = Header(default=N
         "can_score": can_score,
         "can_edit_scorebook": can_edit_scorebook,
         "uploaded_scorecard_url": uploaded_scorecard_url,
+        "uploaded_scorecard_edit_url": _uploaded_scorecard_edit_url_for(x_auth_token, uploaded_scorecard_url),
         "ball_by_ball_allowed": not uploaded_scorecard_url,
         "can_delete_incomplete": can_delete_incomplete,
         "roster": _club_member_names(store, club),

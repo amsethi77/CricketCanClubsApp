@@ -7,8 +7,9 @@ Google or Apple".
 This module only talks to the providers: it builds the sign-in URL, swaps the returned code for the ID token over a
 direct HTTPS call to the provider, and checks the token's claims. main.py decides what to do with the person.
 
-Settings (Azure App Service -> Configuration -> Application settings); a provider's button only shows when its
-settings are filled in:
+Settings (Azure App Service -> Configuration -> Application settings). The Google button is always on the Sign in and
+Register pages; it is greyed out until its settings are filled in (Dec 21 2026, Amit). Apple is switched off for now
+(PROVIDERS below):
   APP_PUBLIC_URL        https://cricketcanclubs-web.azurewebsites.net  (the address people use; redirect URLs use it)
   GOOGLE_CLIENT_ID      from Google Cloud Console -> APIs & Services -> Credentials -> OAuth client ID (Web)
   GOOGLE_CLIENT_SECRET

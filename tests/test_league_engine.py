@@ -13,6 +13,7 @@ GOOD = {
     "tie_breakers": ["wins", "nrr"], "nrr_all_out_full_overs": True, "allow_eligibility_exceptions": True,
     "playoff_format": "qualifiers", "transfer_rule": "before_deadline", "transfer_deadline": "2027-06-30",
     "registration_deadline": "2027-04-30", "start_date": "2027-05-01", "end_date": "2027-08-31", "rules_text": "Pink ball.",
+    "registration_open": True, "entry_fee": 150, "fee_currency": "cad", "fee_due_date": "2027-04-15", "fee_required_before_start": True,
 }
 
 
@@ -162,6 +163,10 @@ def test_player_stats_and_awards_with_thresholds():
     assert [row["key"] for row in boards["economy"]["rows"]] == ["p4"]  # Steve bowled 1.3 overs (< 4)
     assert boards["economy"]["rule"] == "at least 4 overs"
     assert [row["key"] for row in boards["player_of_match"]["rows"]] == ["p1"]
+    # Dec 28 2026: "at least 1 over / 1 wicket", not "1 overs / 1 wickets"
+    one = {board["key"]: board for board in e.leaderboards(stats, dict(settings, award_min_innings=1, award_min_balls=1, award_min_overs=1, award_min_wickets=1))}
+    assert one["economy"]["rule"] == "at least 1 over" and one["bowling_average"]["rule"] == "at least 1 wicket"
+    assert one["strike_rate"]["rule"] == "at least 1 innings and 1 ball"
 
 
 def test_round_robin_everyone_meets_everyone():
@@ -179,3 +184,21 @@ def test_round_robin_everyone_meets_everyone():
     assert ("a", "b") in homes or ("b", "a") in homes
     assert all((away, home) in homes for home, away in homes)  # home and away swap in the second round
     assert e.round_robin(["a"], 1) == []
+
+
+
+def test_registration_and_fee_rules():
+    """Dec 29 2026: registration on / off and the entry fee are the league admin's own rules - nothing is filled in."""
+    settings, problems = e.validate_settings(GOOD)
+    assert not problems, problems
+    assert settings["registration_open"] is True and settings["entry_fee"] == 150 and settings["fee_currency"] == "CAD"
+    assert settings["fee_due_date"] == "2027-04-15" and settings["fee_required_before_start"] is True
+    _, problems = e.validate_settings({k: v for k, v in GOOD.items() if k not in ("entry_fee", "registration_open")})
+    assert any("Entry fee" in p for p in problems) and any("ask to join" in p for p in problems)
+    for bad, word in ((dict(GOOD, entry_fee=-5), "Entry fee"), (dict(GOOD, entry_fee="abc"), "Entry fee"), (dict(GOOD, fee_currency="dollars"), "currency"),
+                      (dict(GOOD, fee_due_date=""), "due"), (dict(GOOD, fee_required_before_start=""), "paid before")):
+        _, problems = e.validate_settings(bad)
+        assert any(word in p for p in problems), (bad, problems)
+    free, problems = e.validate_settings(dict(GOOD, entry_fee=0, fee_currency="", fee_due_date="", fee_required_before_start=""))
+    assert not problems and free["entry_fee"] == 0 and "fee_currency" not in free  # free league: nothing else asked
+    assert e.validate_settings(dict(GOOD, entry_fee="99.5"))[0]["entry_fee"] == 99.5

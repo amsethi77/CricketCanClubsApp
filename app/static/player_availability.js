@@ -86,8 +86,8 @@ function renderFixtures() {
       const readOnly = Boolean(fixture.availability_read_only);
       return `
         <article class="detail-card availability-card lk-avail ${highlighted ? "active-card" : ""}" data-fixture-availability="${fixture.id}">
-          <strong class="lk-avail-title">${fixture.date_label} · vs ${fixture.opponent}</strong>
-          <p class="lk-avail-meta">${fixture.details?.scheduled_time || "Time TBD"} · ${fixture.details?.venue || "Venue TBD"}</p>
+          <strong class="lk-avail-title">${escapeHtml(fixture.date_label)} · vs ${escapeHtml(fixture.opponent)}</strong>
+          <p class="lk-avail-meta">${escapeHtml(fixture.details?.scheduled_time || "Time TBD")} · ${escapeHtml(fixture.details?.venue || "Venue TBD")}</p>
           <small>${fixture.date || "Date TBD"}</small>
           <small class="availability-current-status">Current status: <span class="status-pill ${selectedStatus === "available" ? "yes" : selectedStatus === "maybe" ? "maybe" : selectedStatus === "unavailable" ? "no" : "neutral"}">${statusLabel(selectedStatus)}</span></small>
           ${readOnly ? `<small>${fixture.availability_participated ? "Participation recorded" : "Availability is closed for this match."}</small>` : `<div class="availability-slider" role="group" aria-label="Availability selection">

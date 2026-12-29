@@ -712,9 +712,8 @@
     // Dec 28 2026 (Amit: "Edit ball by ball should not be allowed for uploaded matches ... this would corrupt the
     // scorecard"): no line-ups, scoring or ball edits for a match whose scorecard was uploaded.
     if (!guest && data.uploaded_scorecard_url) {
-      const fixHref = data.can_edit_scorebook && data.match?.club_id
-        ? `/dashboard/widgets/match-center?focus_club_id=${encodeURIComponent(data.match.club_id)}&match_id=${encodeURIComponent(matchId)}#selectedAvailabilityTitle`
-        : "";
+      // the uploaded scorecard's own edit page (Dec 28 2026, Amit: "Please be consistent")
+      const fixHref = data.uploaded_scorecard_edit_url || "";
       app.innerHTML = `<section class="qs-card qs-uploaded"><p class="qs-kicker">Scorecard uploaded</p><h1>No ball-by-ball for this match</h1>
         <p class="qs-muted">This match's scorecard came from an uploaded photo or file, so it can't be scored or edited ball by ball - that would spoil the scorecard.${fixHref ? " To correct it, use Edit scorecard." : ""}</p>
         <a class="qs-btn primary wide" href="${esc(data.uploaded_scorecard_url)}">View scorecard</a>

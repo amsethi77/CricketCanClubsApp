@@ -716,6 +716,8 @@
     const er = Number(b.extras_runs || 0);
     let big = BIG[kind] || `${rb} run${rb === 1 ? "" : "s"}`;
     if (String(b.wicket_type || "").toLowerCase() === "retired_out") big = "Retired out";
+    else if (String(b.wicket_type || "").toLowerCase() === "retired_hurt") big = "Retired hurt";
+    else if (b.wicket) big = "OUT!"; // Dec 28 2026: a wicket off a wide / no ball is still OUT! on the card
     else if (b.extras_type === "wide") big = er > 1 ? `Wide + ${er - 1}` : "Wide";
     else if (b.extras_type === "no_ball") big = rb === 6 ? "No ball + SIX" : rb === 4 ? "No ball + FOUR" : rb ? `No ball + ${rb}` : "No ball";
     else if (b.extras_type === "bye") big = `${er} bye${er === 1 ? "" : "s"}`;
@@ -848,7 +850,7 @@
         const base = { inn, ball: ballNo(b), at, team: inn.batting_team };
         const kind = ballClass(b);
         const fromBat = !["bye", "leg_bye"].includes(b.extras_type);
-        const retired = String(b.wicket_type || "").toLowerCase() === "retired_out";
+        const retired = ["retired_out", "retired_hurt"].includes(String(b.wicket_type || "").toLowerCase());
         const before = batRuns[b.striker] || 0;
         if (fromBat) batRuns[b.striker] = before + Number(b.runs_bat || 0);
         const after = batRuns[b.striker] || 0;
@@ -862,7 +864,9 @@
           items.push({ ...base, type: "four", icon: "🏏", text: `<b>FOUR</b> by ${esc(b.striker)} off ${esc(b.bowler)}` });
         }
         [50, 100, 150, 200].forEach((mark) => {
-          if (before < mark && after >= mark) items.push({ ...base, type: "milestone", icon: mark >= 100 ? "💯" : "⭐", text: `<b>${mark >= 100 ? "HUNDRED" : "FIFTY"}</b> for ${esc(b.striker)} (${mark === 150 || mark === 200 ? `${mark}` : `${after}`})` });
+          // Dec 28 2026: 150 said "HUNDRED" - each mark has its own name; the batter's score now in brackets
+          const label = { 50: "FIFTY", 100: "HUNDRED", 150: "150 UP", 200: "DOUBLE HUNDRED" }[mark];
+          if (before < mark && after >= mark) items.push({ ...base, type: "milestone", icon: mark >= 100 ? "💯" : "⭐", text: `<b>${label}</b> for ${esc(b.striker)} (${after})` });
         });
         if (b.wicket && !retired && bowlerWkts[b.bowler] === 5) items.push({ ...base, type: "milestone", icon: "🖐️", text: `<b>FIVE WICKETS</b> for ${esc(b.bowler)}` });
         const bowlerWicket = b.wicket && !retired && !["run_out", "retired_hurt"].includes(String(b.wicket_type || "").toLowerCase());
