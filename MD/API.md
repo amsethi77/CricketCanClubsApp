@@ -37,13 +37,15 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 ## Every API, by feature
 
 
-### Sign in and accounts (14)
+### Sign in and accounts (16)
 
 | Method | Path | What it does |
 | --- | --- | --- |
 | POST | `/api/account/delete` | "Delete my account" on the Profile page (README "Privacy policy and Delete my account"; Apple requires it |
 | GET | `/api/auth/me` | Auth Me |
 | POST | `/api/auth/oauth/finish` | Oauth Finish |
+| GET | `/api/auth/oauth/identities` | Oauth Identities |
+| POST | `/api/auth/oauth/link` | Oauth Link |
 | GET | `/api/auth/oauth/pending` | Oauth Pending |
 | GET | `/api/auth/oauth/providers` | Oauth Providers |
 | GET | `/api/auth/options` | Roles, clubs and players for the Register page. |
@@ -369,4 +371,4 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/tour` | Tour Status |
 | POST | `/api/tour/seen` | Tour Seen |
 
-222 APIs.
+224 APIs.

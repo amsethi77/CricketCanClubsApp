@@ -8,6 +8,9 @@ The app shows the CricketCanClubs website inside a native app, so web, iPhone an
 features. Native extras: bottom tabs (Home, Live, Score, Scorecards, Upload), camera for scorecard photos,
 pull down to refresh (iPhone), back button, a "No internet" screen with Try again, WhatsApp / phone / email links
 open their own apps, app icon and splash screen. Fully native screens come after launch, in the same Expo project.
+Google account linking is done in the phone's regular web browser, not the app's WebView: the system browser has
+a separate authenticated session. Sign in to the existing CricketCanClubs account there, then open Profile ->
+Sign-in methods -> Link Google account.
 
 Website address: `mobile/src/config.ts` -> `BASE_URL` = `https://cricketcanclubs-web.azurewebsites.net`.
 The website must be live there before the apps can be tested or submitted.

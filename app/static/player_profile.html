@@ -35,6 +35,11 @@
           <h1 id="playerProfileTitle" hidden>Your player profile</h1>
           <p id="playerProfileSummary" class="lede" hidden>Set up your details for the selected club.</p>
           <div id="playerProfileStatus" class="status-banner" hidden></div>
+          <section id="oauthAccountLink" class="detail-card" hidden aria-labelledby="oauthAccountLinkTitle">
+            <strong id="oauthAccountLinkTitle">Sign-in methods</strong>
+            <p id="oauthAccountLinkStatus" class="lede">Link Google to this signed-in account. Your player profile and club roles stay unchanged.</p>
+            <button id="oauthAccountLinkButton" class="primary-button" type="button">Link Google account</button>
+          </section>
           <form id="playerProfileForm" class="form-grid profile-form">
             <label class="profile-field"><span>Full name</span><input id="profileFullName" type="text" placeholder="Full name" /></label>
             <label class="profile-field"><span>Player ID</span><input id="profilePlayerId" type="text" readonly aria-describedby="profilePlayerIdHint" /><small id="profilePlayerIdHint">Permanent ID for this player profile; share it to link another account.</small></label>
@@ -99,7 +104,7 @@
       </section>
     </div>
     <script src="/assets/multipage.js?v=20261204playerprofile"></script>
-    <script src="/assets/player_profile.js?v=20261203removefullnamehint"></script>
+    <script src="/assets/player_profile.js?v=20261230oauthlink"></script>
     <script src="/assets/account_delete.js?v=20261027a"></script>
   </body>
 </html>

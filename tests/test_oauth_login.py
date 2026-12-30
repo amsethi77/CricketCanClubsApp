@@ -21,7 +21,11 @@ def google(monkeypatch):
     monkeypatch.setenv("APP_PUBLIC_URL", "https://cricketcanclubs-web.azurewebsites.net/")
 
 
-def test_buttons_only_when_set_up(monkeypatch):
+def test_buttons_only_when_set_up(monkeypatch, tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text("", encoding="utf-8")
+    monkeypatch.setattr(o, "ENV_FILE", env_file)
+    monkeypatch.setattr(o, "_ENV_FILE_CACHE", None)
     for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY"):
         monkeypatch.delenv(name, raising=False)
     assert o.enabled_providers() == {"google": False, "apple": False}
@@ -29,6 +33,22 @@ def test_buttons_only_when_set_up(monkeypatch):
     assert o.enabled_providers()["google"] is False  # the secret is needed too
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "y")
     assert o.enabled_providers()["google"] is True
+
+
+def test_oauth_settings_load_from_local_env_with_process_environment_precedence(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# OAuth local test\nGOOGLE_CLIENT_ID=file-client\nGOOGLE_CLIENT_SECRET='file-secret'\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(o, "ENV_FILE", env_file)
+    monkeypatch.setattr(o, "_ENV_FILE_CACHE", None)
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
+
+    assert o.enabled_providers()["google"] is True
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "process-client")
+    assert o._env("GOOGLE_CLIENT_ID") == "process-client"
 
 
 def test_google_sign_in_url_uses_public_url_pkce_and_nonce(google):

@@ -12,6 +12,7 @@ import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -773,6 +774,96 @@ class FunctionalQATests(LocalQATestCase):
         response = self.client.get("/register")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn("Register", response.text)
+
+    def test_google_can_be_explicitly_linked_to_existing_phone_name_admin_account(self) -> None:
+        settings = {
+            "GOOGLE_CLIENT_ID": "qa-google-client",
+            "GOOGLE_CLIENT_SECRET": "qa-google-secret",
+            "APP_PUBLIC_URL": "http://testserver",
+        }
+        auth = self.signin("14164508695", "Amit S")
+        user_id = int(auth["user"]["id"])
+        self.assertEqual(auth["user"]["role"], "superadmin")
+
+        cross_origin = self.client.post(
+            "/api/auth/oauth/link",
+            headers={"origin": "https://attacker.example"},
+        )
+        self.assertEqual(cross_origin.status_code, 403, cross_origin.text)
+
+        with patch.dict(os.environ, settings, clear=False):
+            start = self.client.post("/api/auth/oauth/link", headers={"origin": "http://testserver"})
+        self.assertEqual(start.status_code, 200, start.text)
+        authorization_url = urlsplit(start.json()["authorization_url"])
+        state = parse_qs(authorization_url.query)["state"][0]
+        nonce = parse_qs(authorization_url.query)["nonce"][0]
+        with self.main._auth_connection() as connection:
+            saved_state = connection.execute(
+                "SELECT flow, user_id, session_hash FROM app_oauth_states WHERE state = ?",
+                (state,),
+            ).fetchone()
+        self.assertEqual(saved_state["flow"], "link")
+        self.assertEqual(int(saved_state["user_id"]), user_id)
+        self.assertNotEqual(saved_state["session_hash"], auth["token"])
+
+        claims = {
+            "iss": "https://accounts.google.com",
+            "aud": "qa-google-client",
+            "exp": int(time.time()) + 300,
+            "iat": int(time.time()),
+            "nonce": nonce,
+            "sub": "amit-existing-google-subject",
+            "email": "amit.new.oauth@example.test",
+            "email_verified": True,
+            "name": "Amit S",
+        }
+        with patch.dict(os.environ, settings, clear=False):
+            with patch.object(self.main.oauth_login, "exchange_code", return_value=claims):
+                callback = self.client.get(
+                    "/auth/oauth/google/callback",
+                    params={"code": "qa-code", "state": state},
+                    follow_redirects=False,
+                )
+        self.assertEqual(callback.status_code, 303, callback.text)
+        self.assertEqual(urlsplit(callback.headers["location"]).path, "/profile")
+        self.assertIn("oauth_linked=google", callback.headers["location"])
+        with self.main._auth_connection() as connection:
+            identity = connection.execute(
+                "SELECT user_id FROM app_oauth_identities WHERE provider = 'google' AND subject = ?",
+                (claims["sub"],),
+            ).fetchone()
+            current_user = connection.execute("SELECT role FROM app_users WHERE id = ?", (user_id,)).fetchone()
+        self.assertEqual(int(identity["user_id"]), user_id)
+        self.assertEqual(current_user["role"], "superadmin")
+        with self.main._auth_connection() as connection:
+            other_user = connection.execute("SELECT id FROM app_users WHERE id != ? LIMIT 1", (user_id,)).fetchone()
+            self.assertIsNotNone(other_user)
+            connection.execute(
+                """
+                INSERT INTO app_oauth_identities
+                  (provider, subject, user_id, email, created_at, last_used_at)
+                VALUES ('google', 'already-owned-subject', ?, '', ?, ?)
+                """,
+                (int(other_user["id"]), self.main.now_iso(), self.main.now_iso()),
+            )
+            with self.assertRaises(self.main.HTTPException) as raised:
+                self.main._oauth_link_identity(
+                    connection,
+                    {"provider": "google", "subject": "already-owned-subject", "email": ""},
+                    user_id,
+                )
+            self.assertEqual(raised.exception.status_code, 409)
+            owner = connection.execute(
+                "SELECT user_id FROM app_oauth_identities WHERE provider = 'google' AND subject = 'already-owned-subject'"
+            ).fetchone()
+        self.assertEqual(int(owner["user_id"]), int(other_user["id"]))
+
+        linked_page = self.client.get("/profile")
+        self.assertEqual(linked_page.status_code, 200, linked_page.text)
+        self.assertIn("Link Google account", linked_page.text)
+        identities = self.client.get("/api/auth/oauth/identities")
+        self.assertEqual(identities.status_code, 200, identities.text)
+        self.assertEqual(identities.json()["identities"][0]["provider"], "google")
 
     def test_f05_captain_can_create_future_fixture_for_testclub(self) -> None:
         auth = self.signin("2222222222")

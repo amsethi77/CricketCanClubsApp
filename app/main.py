@@ -19,7 +19,7 @@ from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 from copy import deepcopy
 from urllib import request
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 import uuid
 from datetime import datetime, date, timedelta, timezone
 from pathlib import Path
@@ -10741,6 +10741,9 @@ def _oauth_ensure_tables(connection: sqlite3.Connection) -> None:
           code_verifier TEXT NOT NULL,
           next_url TEXT,
           browser TEXT,
+          flow TEXT NOT NULL DEFAULT 'signin',
+          user_id INTEGER,
+          session_hash TEXT NOT NULL DEFAULT '',
           created_at REAL NOT NULL
         );
         CREATE TABLE IF NOT EXISTS app_oauth_pending (
@@ -10762,6 +10765,13 @@ def _oauth_ensure_tables(connection: sqlite3.Connection) -> None:
     for table in ("app_oauth_states", "app_oauth_pending"):  # tables made before the browser check existed
         if "browser" not in {row[1] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()}:
             connection.execute(f"ALTER TABLE {table} ADD COLUMN browser TEXT")
+    state_columns = {row[1] for row in connection.execute("PRAGMA table_info(app_oauth_states)").fetchall()}
+    if "flow" not in state_columns:
+        connection.execute("ALTER TABLE app_oauth_states ADD COLUMN flow TEXT NOT NULL DEFAULT 'signin'")
+    if "user_id" not in state_columns:
+        connection.execute("ALTER TABLE app_oauth_states ADD COLUMN user_id INTEGER")
+    if "session_hash" not in state_columns:
+        connection.execute("ALTER TABLE app_oauth_states ADD COLUMN session_hash TEXT NOT NULL DEFAULT ''")
 
 
 def _oauth_safe_next(value: Any) -> str:
@@ -10796,11 +10806,22 @@ def _oauth_pending_delete(ticket: Any) -> None:
 
 def _oauth_link_identity(connection: sqlite3.Connection, person: dict[str, Any], user_id: int) -> None:
     _oauth_ensure_tables(connection)
+    existing = connection.execute(
+        "SELECT user_id FROM app_oauth_identities WHERE provider = ? AND subject = ?",
+        (person["provider"], person["subject"]),
+    ).fetchone()
+    if existing and int(existing["user_id"]) != int(user_id):
+        raise HTTPException(status_code=409, detail="This Google account is already linked to a different CricketCanClubs account.")
+    if existing:
+        connection.execute(
+            "UPDATE app_oauth_identities SET email = ?, last_used_at = ? WHERE provider = ? AND subject = ?",
+            (person.get("email") or "", now_iso(), person["provider"], person["subject"]),
+        )
+        return
     connection.execute(
         """
         INSERT INTO app_oauth_identities (provider, subject, user_id, email, created_at, last_used_at)
         VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(provider, subject) DO UPDATE SET user_id = excluded.user_id, email = excluded.email, last_used_at = excluded.last_used_at
         """,
         (person["provider"], person["subject"], int(user_id), person.get("email") or "", now_iso(), now_iso()),
     )
@@ -10825,12 +10846,92 @@ def _oauth_error_redirect(message: str) -> RedirectResponse:
     return response
 
 
+def _oauth_link_error_redirect(message: str) -> RedirectResponse:
+    response = RedirectResponse(url=f"/profile?{urlencode({'oauth_link_error': message})}", status_code=303)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _oauth_require_same_origin(request: Request) -> None:
+    origin = urlsplit(str(request.headers.get("origin") or ""))
+    forwarded_proto = str(request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip()
+    scheme = (forwarded_proto or request.url.scheme).lower()
+    host = urlsplit(f"{scheme}://{request.headers.get('host', '')}")
+    if (
+        origin.scheme.lower() != scheme
+        or not origin.hostname
+        or origin.hostname.lower() != (host.hostname or "").lower()
+        or (origin.port or (443 if origin.scheme.lower() == "https" else 80))
+        != (host.port or (443 if scheme == "https" else 80))
+    ):
+        raise HTTPException(status_code=403, detail="This account change must come from the CricketCanClubs site.")
+
+
 @app.get("/api/auth/oauth/providers")
 def oauth_providers() -> dict[str, Any]:
     # Dec 21 2026 (Amit: "They should be disabled if keys not added but visible on these pages"): every provider is
     # listed; "enabled" says whether its keys are set (the page shows the button greyed out when not)
     enabled = oauth_login.enabled_providers()
     return {"providers": [{"id": key, "label": oauth_login.PROVIDER_LABELS[key], "enabled": bool(enabled.get(key))} for key in oauth_login.PROVIDERS]}
+
+
+@app.get("/api/auth/oauth/identities")
+def oauth_identities(request: Request) -> dict[str, Any]:
+    token = _auth_token_from_request(request)
+    user_row, _ = _auth_user_from_token(token)
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        _oauth_ensure_tables(connection)
+        rows = connection.execute(
+            "SELECT provider, email FROM app_oauth_identities WHERE user_id = ? ORDER BY provider",
+            (int(user_row["id"]),),
+        ).fetchall()
+    return {"identities": [{"provider": row["provider"], "email": row["email"] or ""} for row in rows]}
+
+
+@app.post("/api/auth/oauth/link")
+def oauth_link(request: Request) -> dict[str, str]:
+    _oauth_require_same_origin(request)
+    token = _auth_token_from_request(request)
+    user_row, _ = _auth_user_from_token(token)
+    if not oauth_login.enabled_providers().get("google"):
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured.")
+    state = oauth_login.new_state()
+    browser = str(request.cookies.get(_OAUTH_BROWSER_COOKIE) or "") or secrets.token_urlsafe(18)
+    ensure_auth_schema()
+    with _auth_connection() as connection:
+        _oauth_ensure_tables(connection)
+        connection.execute("DELETE FROM app_oauth_states WHERE created_at < ?", (time_module.time() - _OAUTH_STATE_MINUTES * 60,))
+        connection.execute(
+            """
+            INSERT INTO app_oauth_states
+              (state, provider, nonce, code_verifier, next_url, browser, flow, user_id, session_hash, created_at)
+            VALUES (?, 'google', ?, ?, '/profile', ?, 'link', ?, ?, ?)
+            """,
+            (
+                state["state"],
+                state["nonce"],
+                state["code_verifier"],
+                browser,
+                int(user_row["id"]),
+                hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                time_module.time(),
+            ),
+        )
+    response = JSONResponse(
+        {"authorization_url": oauth_login.authorize_url("google", str(request.base_url), state)}
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.set_cookie(
+        _OAUTH_BROWSER_COOKIE,
+        browser,
+        max_age=3600,
+        httponly=True,
+        samesite="lax",
+        path="/",
+        secure=str(oauth_login.public_base_url(str(request.base_url))).startswith("https://"),
+    )
+    return response
 
 
 @app.get("/auth/oauth/{provider}/start")
@@ -10865,21 +10966,60 @@ def _oauth_callback(provider: str, request: Request, code: str, state: str, erro
         saved = connection.execute("SELECT * FROM app_oauth_states WHERE state = ? AND provider = ?", (str(state or ""), provider)).fetchone()
         if saved:
             connection.execute("DELETE FROM app_oauth_states WHERE state = ?", (str(state or ""),))  # one use only
+    flow = str(saved["flow"] or "signin") if saved else "signin"
+    if flow == "link" and (
+        not saved["browser"]
+        or not hmac.compare_digest(str(saved["browser"]), str(request.cookies.get(_OAUTH_BROWSER_COOKIE) or ""))
+    ):
+        return _oauth_link_error_redirect("The account-link request could not be confirmed. Sign in again and retry.")
     if error:
+        if flow == "link":
+            return _oauth_link_error_redirect("Google sign-in was cancelled. No account was linked.")
         return _oauth_error_redirect(f"{label} sign-in was cancelled." if "cancel" in error.lower() or error == "access_denied" else f"{label} sign-in didn't work ({error[:60]}). Please try again.")
     if not saved or float(saved["created_at"] or 0) < time_module.time() - _OAUTH_STATE_MINUTES * 60:
+        if flow == "link":
+            return _oauth_link_error_redirect("The account-link request expired. Sign in again and retry.")
         return _oauth_error_redirect(f"The {label} sign-in expired. Please try again.")
+    link_user_id = 0
+    if flow == "link":
+        session_token = _auth_token_from_request(request)
+        session_hash = hashlib.sha256(session_token.encode("utf-8")).hexdigest() if session_token else ""
+        if not session_token or not hmac.compare_digest(session_hash, str(saved["session_hash"] or "")):
+            return _oauth_link_error_redirect("Your sign-in session changed. Sign in again and retry linking Google.")
+        try:
+            link_user, _ = _auth_user_from_token(session_token)
+        except HTTPException:
+            return _oauth_link_error_redirect("Your sign-in expired. Sign in again and retry linking Google.")
+        link_user_id = int(saved["user_id"] or 0)
+        if not link_user_id or int(link_user["id"]) != link_user_id:
+            return _oauth_link_error_redirect("The signed-in account changed. Sign in again and retry linking Google.")
     try:
         claims = oauth_login.exchange_code(provider, code, str(request.base_url), saved["code_verifier"])
         person = oauth_login.check_claims(provider, claims, saved["nonce"])
     except oauth_login.OAuthError as exc:
         logger.warning("OAuth sign-in refused. provider=%s reason=%s", provider, exc)
+        if flow == "link":
+            return _oauth_link_error_redirect(str(exc))
         return _oauth_error_redirect(str(exc))
     except Exception:
         logger.exception("OAuth sign-in failed. provider=%s", provider)
+        if flow == "link":
+            return _oauth_link_error_redirect(f"{label} sign-in didn't work. Please try again.")
         return _oauth_error_redirect(f"{label} sign-in didn't work. Please try again.")
     if provider == "apple" and not person["name"]:
         person["name"] = oauth_login.apple_user_name(apple_user)
+    if flow == "link":
+        try:
+            with _auth_connection() as connection:
+                _oauth_link_identity(connection, person, link_user_id)
+        except HTTPException as exc:
+            return _oauth_link_error_redirect(str(exc.detail))
+        except sqlite3.IntegrityError:
+            return _oauth_link_error_redirect("This Google account is already linked to a different CricketCanClubs account.")
+        logger.info("OAuth identity linked to signed-in account. provider=%s user_id=%s", provider, link_user_id)
+        response = RedirectResponse(url="/profile?oauth_linked=google", status_code=303)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     next_url = _oauth_safe_next(saved["next_url"])
     store = _safe_load_store_for_auth("oauth.callback")
     with _auth_connection() as connection:

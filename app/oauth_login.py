@@ -31,10 +31,14 @@ import json
 import os
 import secrets
 import time
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 import httpx
+
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+_ENV_FILE_CACHE: dict[str, str] | None = None
 
 GOOGLE_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -54,7 +58,20 @@ class OAuthError(Exception):
 
 
 def _env(name: str) -> str:
-    return str(os.environ.get(name) or "").strip()
+    global _ENV_FILE_CACHE
+    if _ENV_FILE_CACHE is None:
+        values: dict[str, str] = {}
+        try:
+            for raw_line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip().strip('"').strip("'")
+        except OSError:
+            values = {}
+        _ENV_FILE_CACHE = values
+    return str(os.environ.get(name) or _ENV_FILE_CACHE.get(name) or "").strip()
 
 
 def apple_private_key() -> str:

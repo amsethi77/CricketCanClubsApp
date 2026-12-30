@@ -8,6 +8,10 @@ const memberships = document.getElementById("playerMemberships");
 const snapshot = document.getElementById("playerProfileSnapshot");
 const matchHistory = document.getElementById("playerMatchHistory");
 const genderSelect = document.getElementById("profileGender");
+const oauthLinkPanel = document.getElementById("oauthAccountLink");
+const oauthLinkStatus = document.getElementById("oauthAccountLinkStatus");
+const oauthLinkButton = document.getElementById("oauthAccountLinkButton");
+const inNativeApp = /CricketCanClubsApp/i.test(navigator.userAgent);
 
 let payload = null;
 const profileParams = new URLSearchParams(window.location.search);
@@ -213,6 +217,52 @@ async function loadProfile(auth = null) {
   }
 }
 
+async function loadOAuthLinkStatus() {
+  if (!oauthLinkPanel || targetMemberId || targetClubId) return;
+  oauthLinkPanel.hidden = false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.has("oauth_linked")) {
+    oauthLinkStatus.textContent = "Google is linked to this account. Your current sign-in and roles are unchanged.";
+  } else if (params.has("oauth_link_error")) {
+    oauthLinkStatus.textContent = params.get("oauth_link_error") || "Google could not be linked. Please try again.";
+  }
+  if (params.has("oauth_linked") || params.has("oauth_link_error")) {
+    params.delete("oauth_linked");
+    params.delete("oauth_link_error");
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }
+  try {
+    const result = await getJson("/api/auth/oauth/identities", true);
+    const google = (result.identities || []).find((identity) => identity.provider === "google");
+    if (google) {
+      oauthLinkStatus.textContent = google.email
+        ? `Google is linked to this account (${google.email}). Your player profile and roles are unchanged.`
+        : "Google is linked to this account. Your player profile and roles are unchanged.";
+      oauthLinkButton.textContent = "Google account linked";
+      oauthLinkButton.disabled = true;
+    } else if (inNativeApp) {
+      oauthLinkStatus.textContent = "To link Google securely, sign in to this same account in your phone's web browser and open Profile > Sign-in methods there.";
+      oauthLinkButton.disabled = true;
+    }
+  } catch (error) {
+    oauthLinkStatus.textContent = error.message || "Linked sign-in methods could not be loaded.";
+  }
+}
+
+oauthLinkButton?.addEventListener("click", async () => {
+  oauthLinkButton.disabled = true;
+  oauthLinkStatus.textContent = "Opening Google sign-in...";
+  try {
+    const result = await postJson("/api/auth/oauth/link", {}, true);
+    if (!result.authorization_url) throw new Error("Google did not provide a sign-in address.");
+    window.location.assign(result.authorization_url);
+  } catch (error) {
+    oauthLinkStatus.textContent = error.message || "Google could not be linked. Please try again.";
+    oauthLinkButton.disabled = false;
+  }
+});
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   try {
@@ -276,7 +326,7 @@ form.addEventListener("submit", async (event) => {
 requireAuth()
   .then(async (auth) => {
     if (!auth) return;
-    await loadProfile(auth);
+    await Promise.all([loadProfile(auth), loadOAuthLinkStatus()]);
   })
   .catch((error) => setStatus(error.message, "error"));
 
