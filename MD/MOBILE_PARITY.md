@@ -13,6 +13,8 @@ Parity rules:
 - Leagues (rules set by the league admin, squads, playoffs, stats and awards, clubs asking to join, entry fee records) work the same on all three surfaces; the phone apps show the website's Leagues page (Dec 29 2026, README "League registration and fees").
 - On phone screens (website and apps) an ad shows only its image, which links to the advertiser's website; the Visit website button shows on laptop only (Dec 28 2026).
 - Club-scoped data, scoring, archives, player profiles, availability, chat, and admin controls must stay consistent across all surfaces.
+- The signed-in Clubs page shows only the player's seasons with recorded stats; with none, it hides the year table and shows "No season statistics yet" (Dec 30 2026). The phone apps use this same web page.
+- Rankings defaults to the current year and scopes player and club standings to the selected season; the phone apps use the same season selector and URL behavior as the website (Dec 30 2026).
 - Platform-specific UI may differ in layout, but the underlying workflows and data model must stay the same.
 - Documentation updates should mention any platform-specific exception explicitly.
 

@@ -762,6 +762,63 @@ class FunctionalQATests(LocalQATestCase):
         expected_title = auth["user"]["viewer_member_full_name"] or auth["user"]["viewer_member_name"]
         self.assertEqual(snapshot_title, expected_title)
 
+    def test_clubs_hides_empty_player_seasons_and_shows_empty_state(self) -> None:
+        auth = self.signin("2222222222")
+        user_row, current_club_id = self.main._auth_user_from_token(auth["token"])
+        store_data = self.main.load_store()
+        member_year_stat = next(
+            row for row in store_data.get("member_year_stats", []) if int(row.get("matches") or 0) > 0
+        )
+        member = next(
+            item
+            for item in store_data.get("members", [])
+            if str(item.get("id") or "") == str(member_year_stat.get("member_id") or "")
+        )
+        user_context = {key: user_row[key] for key in user_row.keys()}
+        user_context["member_id"] = str(member["id"])
+        user_context["display_name"] = str(member.get("full_name") or member.get("name") or "QA Player")
+        request = self.main.Request(
+            {
+                "type": "http",
+                "asgi": {"version": "3.0", "spec_version": "2.3"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": "/clubs",
+                "raw_path": b"/clubs",
+                "query_string": b"",
+                "headers": [],
+                "client": ("testclient", 50000),
+                "server": ("testserver", 80),
+            }
+        )
+        original_loader = self.main.load_store
+
+        def load_store_without_member_seasons() -> dict:
+            data = dict(original_loader())
+            data["member_year_stats"] = [
+                row for row in data.get("member_year_stats", []) if str(row.get("member_id") or "") != str(member["id"])
+            ]
+            return data
+
+        with (
+            patch.object(self.main, "_auth_token_from_request", return_value=auth["token"]),
+            patch.object(self.main, "_auth_user_from_token", return_value=(user_context, current_club_id)),
+        ):
+            populated_response = self.main._clubs_page_html(request)
+            populated_html = populated_response.body.decode("utf-8")
+            self.assertIn('id="clubsPlayerYearTable" class="pm-table pm-combined">', populated_html)
+
+            with patch.object(self.main, "load_store", side_effect=load_store_without_member_seasons):
+                response = self.main._clubs_page_html(request)
+
+        self.assertEqual(response.status_code, 200)
+        page_html = response.body.decode("utf-8")
+        self.assertIn('id="clubsPlayerYearTable" class="pm-table pm-combined" hidden', page_html)
+        self.assertIn('id="clubsPlayerYearEmpty" class="clubs-stats-empty" role="status">', page_html)
+        self.assertTrue("No season statistics yet" in page_html, "empty season state should be shown for the linked player")
+        self.assertIn('id="clubsPlayerYearRows"></tbody>', page_html)
+
     def test_f03_signin_page_renders_leaders_and_form(self) -> None:
         response = self.client.get("/signin")
         self.assertEqual(response.status_code, 200, response.text)
@@ -864,6 +921,138 @@ class FunctionalQATests(LocalQATestCase):
         identities = self.client.get("/api/auth/oauth/identities")
         self.assertEqual(identities.status_code, 200, identities.text)
         self.assertEqual(identities.json()["identities"][0]["provider"], "google")
+
+    def test_google_oauth_can_register_and_sign_in_a_new_club_admin(self) -> None:
+        settings = {
+            "GOOGLE_CLIENT_ID": "qa-google-client",
+            "GOOGLE_CLIENT_SECRET": "qa-google-secret",
+            "APP_PUBLIC_URL": "http://testserver",
+        }
+        with patch.dict(os.environ, settings, clear=False):
+            page = self.client.get("/register-club")
+            start = self.client.get("/auth/oauth/google/club-register", follow_redirects=False)
+        self.assertEqual(page.status_code, 200, page.text)
+        self.assertIn('data-oauth-start="/auth/oauth/{provider}/club-register"', page.text)
+        self.assertEqual(start.status_code, 303, start.text)
+        state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+        nonce = parse_qs(urlsplit(start.headers["location"]).query)["nonce"][0]
+        claims = {
+            "iss": "https://accounts.google.com",
+            "aud": "qa-google-client",
+            "exp": int(time.time()) + 300,
+            "iat": int(time.time()),
+            "nonce": nonce,
+            "sub": "qa-new-club-admin-google-subject",
+            "email": "new.club.admin@example.test",
+            "email_verified": True,
+            "name": "New Club Admin",
+        }
+        with patch.dict(os.environ, settings, clear=False):
+            with patch.object(self.main.oauth_login, "exchange_code", return_value=claims):
+                callback = self.client.get(
+                    "/auth/oauth/google/callback",
+                    params={"code": "qa-code", "state": state},
+                    follow_redirects=False,
+                )
+        self.assertEqual(callback.status_code, 303, callback.text)
+        self.assertEqual(urlsplit(callback.headers["location"]).path, "/register-club")
+        ticket = parse_qs(urlsplit(callback.headers["location"]).query)["oauth"][0]
+        with self.main._auth_connection() as connection:
+            connection.execute(
+                "UPDATE app_oauth_pending SET created_at = ? WHERE ticket = ?",
+                (time.time() - 5 * 60, ticket),
+            )
+        pending = self.client.get(
+            "/api/auth/oauth/pending",
+            params={"kind": "club_register", "ticket": ticket},
+        )
+        self.assertEqual(pending.status_code, 200, pending.text)
+        self.assertEqual(pending.json()["name"], "New Club Admin")
+        self.assertEqual(pending.json()["email"], claims["email"])
+
+        registered = self.client.post(
+            "/api/auth/register-club",
+            json={
+                "club_name": f"OAuth Club {int(time.time() * 1000)}",
+                "club_city": "Brampton",
+                "club_country": "Canada",
+                "admin_name": pending.json()["name"],
+                "email": pending.json()["email"],
+                "oauth_ticket": ticket,
+            },
+        )
+        self.assertEqual(registered.status_code, 200, registered.text)
+        self.assertTrue(registered.json()["oauth"])
+        self.assertEqual(registered.json()["user"]["role"], "club_admin")
+        self.assertTrue(registered.json()["token"])
+        user_id = int(registered.json()["user"]["id"])
+        with self.main._auth_connection() as connection:
+            identity = connection.execute(
+                "SELECT user_id FROM app_oauth_identities WHERE provider = 'google' AND subject = ?",
+                (claims["sub"],),
+            ).fetchone()
+            role = connection.execute(
+                "SELECT role_name FROM app_user_club_roles WHERE user_id = ? AND club_id = ?",
+                (user_id, registered.json()["club"]["id"]),
+            ).fetchone()
+        self.assertEqual(int(identity["user_id"]), user_id)
+        self.assertEqual(role["role_name"], "club_admin")
+        password_registration = self.client.post(
+            "/api/auth/register-club",
+            json={
+                "club_name": f"Password Club {int(time.time() * 1000)}",
+                "club_city": "Brampton",
+                "club_country": "Canada",
+                "admin_name": "Password Admin",
+                "email": "password.admin@example.test",
+                "password": "test-password",
+            },
+        )
+        self.assertEqual(password_registration.status_code, 200, password_registration.text)
+        self.assertFalse(password_registration.json()["oauth"])
+
+    def test_google_oauth_club_registration_refuses_email_already_in_use(self) -> None:
+        settings = {
+            "GOOGLE_CLIENT_ID": "qa-google-client",
+            "GOOGLE_CLIENT_SECRET": "qa-google-secret",
+            "APP_PUBLIC_URL": "http://testserver",
+        }
+        account = self.signin("14164508695", "Amit S")
+        existing_email = "existing.club.admin@example.test"
+        with self.main._auth_connection() as connection:
+            connection.execute("UPDATE app_users SET email = ? WHERE id = ?", (existing_email, account["user"]["id"]))
+        with patch.dict(os.environ, settings, clear=False):
+            start = self.client.get("/auth/oauth/google/club-register", follow_redirects=False)
+        state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+        nonce = parse_qs(urlsplit(start.headers["location"]).query)["nonce"][0]
+        claims = {
+            "iss": "https://accounts.google.com",
+            "aud": "qa-google-client",
+            "exp": int(time.time()) + 300,
+            "iat": int(time.time()),
+            "nonce": nonce,
+            "sub": "qa-google-subject-existing-email",
+            "email": existing_email,
+            "email_verified": True,
+            "name": "Existing Admin",
+        }
+        with patch.dict(os.environ, settings, clear=False):
+            with patch.object(self.main.oauth_login, "exchange_code", return_value=claims):
+                callback = self.client.get(
+                    "/auth/oauth/google/callback",
+                    params={"code": "qa-code", "state": state},
+                    follow_redirects=False,
+                )
+        self.assertEqual(callback.status_code, 303, callback.text)
+        location = urlsplit(callback.headers["location"])
+        self.assertEqual(location.path, "/register-club")
+        self.assertIn("already belongs", parse_qs(location.query)["oauth_error"][0])
+        with self.main._auth_connection() as connection:
+            pending = connection.execute(
+                "SELECT 1 FROM app_oauth_pending WHERE kind = 'club_register' AND subject = ?",
+                (claims["sub"],),
+            ).fetchone()
+        self.assertIsNone(pending)
 
     def test_f05_captain_can_create_future_fixture_for_testclub(self) -> None:
         auth = self.signin("2222222222")

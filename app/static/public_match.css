@@ -1869,6 +1869,31 @@
   flex-wrap: wrap;
   gap: 10px;
 }
+.clubs-page [hidden] {
+  display: none !important;
+}
+.clubs-stats-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 22px 18px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f8fafc, #f1f5f9);
+  color: #334155;
+  text-align: center;
+}
+.clubs-stats-empty strong {
+  color: #0f172a;
+  font-size: 0.98rem;
+}
+.clubs-stats-empty p {
+  max-width: 460px;
+  margin: 0;
+  color: #64748b;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
 
 /* Cricbuzz-style scorecard (Nov 17 2026, from Dhruvika's NZ v IND Cricbuzz screenshots): green innings bar, grey
    header rows, centred numbers, (c) / (wk) as part of the name, Extras / Total rows, FoW and partnerships tables. */

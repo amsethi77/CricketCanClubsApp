@@ -11,6 +11,11 @@ open their own apps, app icon and splash screen. Fully native screens come after
 Google account linking is done in the phone's regular web browser, not the app's WebView: the system browser has
 a separate authenticated session. Sign in to the existing CricketCanClubs account there, then open Profile ->
 Sign-in methods -> Link Google account.
+For Google-based club registration, open `/register-club` in the phone's regular browser as well so the Google
+authorization callback returns to the same browser session. Password-based registration remains available in the app.
+The signed-in Clubs page shows a clean "No season statistics yet" message instead of empty year rows when the
+player has no recorded seasons; this webview page works the same on phones and laptops.
+Rankings has a season picker, defaults to the current year, and refreshes player and club standings for the selected year; the phone app uses the same web page.
 
 Website address: `mobile/src/config.ts` -> `BASE_URL` = `https://cricketcanclubs-web.azurewebsites.net`.
 The website must be live there before the apps can be tested or submitted.

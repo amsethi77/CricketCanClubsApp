@@ -28,6 +28,9 @@
       .rank-sparkline polyline { fill: none; stroke: #d62839; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
       .rank-player { max-width: 100%; }
       .rank-player-link { min-width: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .rankings-season-card { display: grid; align-content: start; gap: 8px; }
+      .rankings-season-card label { color: #697586; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+      .rankings-season-card select { width: 100%; min-height: 42px; padding: 8px 34px 8px 10px; border: 1px solid #d8dee8; border-radius: 9px; background: #fff; color: #182230; font: inherit; }
       @media (max-width: 600px) {
         .public-rankings-page .rankings-table-wrap { overflow-x: hidden; }
         .public-rankings-page .custom-table { width: 100%; table-layout: fixed; }
@@ -112,7 +115,12 @@
             <article class="summary-card stat-card"><span>🧢 Fielding</span><strong id="rankingsFieldingCount">--</strong></article>
             <article class="summary-card stat-card"><span>Clubs</span><strong id="rankingsClubCount">--</strong></article>
             <article class="summary-card stat-card"><span>🧢 Captains</span><strong id="rankingsCaptainCount">--</strong></article>
-            <article class="summary-card stat-card"><span>Season</span><strong id="rankingsSeason">--</strong></article>
+            <article class="summary-card stat-card rankings-season-card">
+              <label for="rankingsSeasonSelect">Season</label>
+              <select id="rankingsSeasonSelect" aria-label="Select rankings season">
+                <option value="">Loading seasons...</option>
+              </select>
+            </article>
           </div>
         </div>
       </section>
@@ -188,6 +196,6 @@
     </main>
     <script src="/assets/public_header.js?v=20261204playerprofile"></script>
     <script src="/assets/share.js?v=20261129a"></script>
-    <script src="/assets/rankings.js?v=20261210look"></script>
+    <script src="/assets/rankings.js?v=20261230seasonpicker"></script>
   </body>
 </html>

@@ -1,6 +1,6 @@
 /*
- * "Continue with Google" / "Continue with Apple" on Sign in and Register (Dec 15 2026, Amit: "Player registration also
- * we should do using Oauth2 - google Apple or third party credentials"). The buttons are always on the page; one whose
+ * "Continue with Google" on Sign in and Register, plus the optional Google club-admin registration button (Dec 15
+ * 2026, Amit: "Player registration also we should do using Oauth2 - google Apple or third party credentials"). The buttons are always on the page; one whose
  * provider has no keys on the server yet is greyed out and can't be tapped (Dec 21 2026, Amit: "They should be disabled
  * if keys not added but visible on these pages"). GET /api/auth/oauth/providers. README "Sign in with Google or Apple".
  */
@@ -38,7 +38,7 @@
       slot.innerHTML = `<div class="oauth-buttons">${providers
         .map((p) =>
           p.enabled
-            ? `<a class="oauth-btn oauth-${p.id}" href="/auth/oauth/${encodeURIComponent(p.id)}/start${nextParam()}" rel="nofollow">${ICONS[p.id] || ""}<span>${verb} with ${p.label}</span></a>`
+            ? `<a class="oauth-btn oauth-${p.id}" href="${(slot.dataset.oauthStart || "/auth/oauth/{provider}/start").replace("{provider}", encodeURIComponent(p.id))}${slot.dataset.oauthStart ? "" : nextParam()}" rel="nofollow">${ICONS[p.id] || ""}<span>${verb} with ${p.label}</span></a>`
             : `<button type="button" class="oauth-btn oauth-${p.id} is-off" disabled aria-disabled="true" title="${p.label} sign-in is coming soon">${ICONS[p.id] || ""}<span>${verb} with ${p.label}</span></button>`
         )
         .join("")}</div>${off.length ? `<p class="oauth-soon">${off.join(" and ")} sign-in coming soon.</p>` : ""}<div class="si-divider oauth-or"><span>or</span></div>`;

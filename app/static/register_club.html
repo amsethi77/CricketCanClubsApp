@@ -65,6 +65,8 @@
               <fieldset class="rg-step">
                 <legend><span class="rg-num">2</span> Club admin sign-in</legend>
                 <p class="si-hint rg-hint">The person who manages the club on the app. Each club can have up to two club admins.</p>
+                <div data-oauth-buttons data-oauth-verb="Register club" data-oauth-start="/auth/oauth/{provider}/club-register"></div>
+                <div id="rcOauthLinked" class="status-banner success" hidden></div>
                 <label class="si-field rg-full" for="rcAdminName">
                   <span class="si-label">Your name</span>
                   <span class="si-input rg-plain"><input id="rcAdminName" type="text" placeholder="e.g. Amit Sethi" autocomplete="name" required /></span>
@@ -79,7 +81,7 @@
                     <span class="si-input rg-plain"><input id="rcEmail" type="email" placeholder="you@email.com" autocomplete="email" /></span>
                   </label>
                 </div>
-                <span class="si-hint rg-hint">Add a mobile number or an email (or both). You'll use it to sign in.</span>
+                <span id="rcLoginHint" class="si-hint rg-hint">Add a mobile number or an email (or both). You'll use it to sign in.</span>
                 <label class="si-field rg-full" for="rcPassword">
                   <span class="si-label">Password</span>
                   <span class="si-input rg-plain"><input id="rcPassword" type="password" placeholder="Create a password" autocomplete="new-password" required /><button type="button" class="si-toggle" id="rcPasswordToggle" aria-label="Show password" aria-pressed="false">Show</button></span>
@@ -99,6 +101,7 @@
       </section>
     </div>
     <script src="/assets/public_header.js?v=20261204playerprofile"></script>
-    <script src="/assets/register_club.js?v=20261128a"></script>
+    <script src="/assets/oauth_buttons.js?v=20261230clubregister"></script>
+    <script src="/assets/register_club.js?v=20261230oauth3"></script>
   </body>
 </html>

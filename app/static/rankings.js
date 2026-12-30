@@ -7,8 +7,10 @@
   const bowlingCountEl = document.getElementById("rankingsBowlingCount");
   const fieldingCountEl = document.getElementById("rankingsFieldingCount");
   const clubCountEl = document.getElementById("rankingsClubCount");
+  const seasonSelectEl = document.getElementById("rankingsSeasonSelect");
   const captainsEl = document.getElementById("rankingsCaptains");
   const captainCountEl = document.getElementById("rankingsCaptainCount");
+  let rankingsRequestId = 0;
 
   function escapeHtml(value) {
     return String(value ?? "")
@@ -166,6 +168,7 @@
   // Nov 14 2026 (Amit): top 10 batters and bowlers of all clubs for the latest season (it starts again with the
   // first match of the new year); a signed-in player also sees his own rank (11 rows when he is outside the top 10).
   async function loadRankings() {
+    const requestId = ++rankingsRequestId;
     try {
       let token = "";
       try {
@@ -183,22 +186,29 @@
         }
       }
       const headers = { Accept: "application/json", ...(token ? { "X-Auth-Token": token } : {}) };
-      const [response, publicResponse] = await Promise.all([
-        fetch(`/api/rankings${clubId ? `?club_id=${encodeURIComponent(clubId)}` : ""}`, { headers }),
-        fetch("/api/public/signin-stats", { headers: { Accept: "application/json" } }),
-      ]);
+      const query = new URLSearchParams();
+      if (clubId) query.set("club_id", clubId);
+      const requestedYear = String(params.get("year") || "").trim();
+      if (requestedYear) query.set("year", requestedYear);
+      const queryString = query.toString();
+      const response = await fetch(`/api/rankings${queryString ? `?${queryString}` : ""}`, { headers });
       if (!response.ok) throw new Error("Unable to load rankings.");
       const data = await response.json();
-      const publicData = publicResponse && publicResponse.ok ? await publicResponse.json() : {};
+      if (requestId !== rankingsRequestId) return;
       const batting = data.batting?.top || [];
       const bowling = data.bowling?.top || [];
       const fielding = data.fielding?.top || [];
       const captainMemberIds = (Array.isArray(data.captain_member_ids) ? data.captain_member_ids : []).map(String);
-      const clubs = Array.isArray(publicData.club_leaders) ? publicData.club_leaders : [];
+      const clubs = Array.isArray(data.club_leaders) ? data.club_leaders : [];
       const season = data.season || "";
+      const seasonYears = Array.isArray(data.season_years) ? data.season_years.map(String) : [];
+      if (seasonSelectEl) {
+        seasonSelectEl.innerHTML = seasonYears
+          .map((year) => `<option value="${escapeHtml(year)}">${escapeHtml(year)}</option>`)
+          .join("");
+        seasonSelectEl.value = String(season);
+      }
       const minimumMatches = Number(data.minimum_matches || 3);
-      const seasonEl = document.getElementById("rankingsSeason");
-      if (seasonEl) seasonEl.textContent = season;
       const lede = document.getElementById("rankingsLede");
       if (lede) {
         const scopedClubCode = data.club?.name ? clubCode(data.club.name) : "";
@@ -241,6 +251,7 @@
         value: (row) => [formatNumber(row.won), Number(row.won) === 1 ? "win" : "wins"],
       });
     } catch (error) {
+      if (requestId !== rankingsRequestId) return;
       console.error("[Rankings]", error);
       if (battingEl) battingEl.innerHTML = `<div class="live-empty">Rankings could not be loaded right now.</div>`;
       if (bowlingEl) bowlingEl.innerHTML = `<div class="live-empty">Rankings could not be loaded right now.</div>`;
@@ -249,6 +260,14 @@
       if (captainsEl) captainsEl.innerHTML = `<div class="live-empty">Rankings could not be loaded right now.</div>`;
     }
   }
+
+  seasonSelectEl?.addEventListener("change", () => {
+    const params = new URLSearchParams(window.location.search);
+    params.set("year", seasonSelectEl.value);
+    const search = params.toString();
+    history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
+    loadRankings();
+  });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", loadRankings);

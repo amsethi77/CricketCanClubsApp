@@ -17,6 +17,10 @@ const clubsPlayerSnapshotTitle = document.getElementById("clubsPlayerSnapshotTit
 const clubsPlayerSnapshotDetails = document.getElementById("clubsPlayerSnapshotDetails");
 const clubsPlayerSnapshotTiles = document.getElementById("clubsPlayerSnapshotTiles");
 const clubsPlayerYearRows = document.getElementById("clubsPlayerYearRows");
+const clubsPlayerYearTable = document.getElementById("clubsPlayerYearTable");
+const clubsPlayerYearEmpty = document.getElementById("clubsPlayerYearEmpty");
+const clubsPlayerYearEmptyTitle = document.getElementById("clubsPlayerYearEmptyTitle");
+const clubsPlayerYearEmptyMessage = document.getElementById("clubsPlayerYearEmptyMessage");
 const clubsPlayerClubRows = document.getElementById("clubsPlayerClubRows");
 
 let authData = null;
@@ -282,7 +286,11 @@ async function renderPlayerBreakdowns() {
     overview?.member ||
     (dashboardData?.all_members || dashboardData?.members || []).find((item) => String(item.id || "") === String(authData?.user?.member_id || ""));
   if (!member) {
-    renderTableRows(clubsPlayerYearRows, [], "Sign in with your player profile to see the yearly breakdown.");
+    clubsPlayerYearRows.innerHTML = "";
+    clubsPlayerYearTable.hidden = true;
+    clubsPlayerYearEmpty.hidden = false;
+    clubsPlayerYearEmptyTitle.textContent = "Player profile needed";
+    clubsPlayerYearEmptyMessage.textContent = "Link a player profile to see your season statistics.";
     renderTableRows(clubsPlayerClubRows, [], "Sign in with your player profile to see the club breakdown.");
     return;
   }
@@ -291,23 +299,39 @@ async function renderPlayerBreakdowns() {
   // Nov 4 2026: the player's own totals (all clubs) come first; the dashboard's rows only cover the current club
   // (2024 showed HS 24 with 0 matches because the Heartlake-only row won)
   const mergedYearStats = [...(overview?.year_stats || []), ...(dashboardData?.member_year_stats || [])];
+  const memberId = String(member.id || authData?.user?.member_id || "").trim();
   const yearStatsByKey = new Map();
   for (const row of mergedYearStats) {
-    const key = `${String(row.season_year || "").trim().toLowerCase()}|${String(row.player_name || "").trim().toLowerCase()}`;
-    if (!yearStatsByKey.has(key)) {
-      yearStatsByKey.set(key, row);
+    const rowMemberId = String(row.member_id || "").trim();
+    const isMemberRow = rowMemberId ? rowMemberId === memberId : performanceMatchesMember(row.player_name, member);
+    const hasStats = [
+      "matches",
+      "batting_innings",
+      "runs",
+      "balls",
+      "wickets",
+      "catches",
+      "fours",
+      "sixes",
+      "highest_score",
+      "scores_25_plus",
+      "scores_50_plus",
+      "scores_100_plus",
+    ].some((key) => Number(row[key] || 0) > 0);
+    const year = String(row.season_year || "").trim();
+    if (isMemberRow && hasStats && year && !yearStatsByKey.has(year)) {
+      yearStatsByKey.set(year, row);
     }
   }
   const yearStats = Array.from(yearStatsByKey.values());
-  const rankingYears = [...new Set(yearStats.map((item) => item.season_year).filter(Boolean))];
+  const rankingYears = [...new Set(yearStats.map((item) => String(item.season_year)).filter(Boolean))];
   // Nov 11 2026 (Amit: Clubs player snapshot should show bowling and fielding): bowling comes from the scorecards
   // (/api/player/summary bowling block), matched by season and by club name.
   const bowlingByYear = new Map((overview?.bowling?.years || []).map((row) => [String(row.season_year), row]));
   const bowlingByClub = new Map((overview?.bowling?.clubs || []).map((row) => [String(row.club_name || "").trim().toLowerCase(), row]));
   for (const year of rankingYears) {
     const row = { runs: 0, wickets: 0, catches: 0, matches: 0, batting_innings: 0, outs: 0, batting_average: 0, strike_rate: 0, fours: 0, sixes: 0, highest_score: null };
-    const match = yearStats.find((item) => item.season_year === String(year) && (item.player_name === member.name || performanceMatchesMember(item.player_name, member))) || row;
-    const yearRow = match;
+    const yearRow = yearStats.find((item) => String(item.season_year) === String(year)) || row;
     yearRows.push({
       label: year,
       matches: rowValue(yearRow, "matches"),
@@ -330,7 +354,17 @@ async function renderPlayerBreakdowns() {
       economy: bowlingByYear.get(String(year))?.economy ?? null,
     });
   }
-  renderTableRows(clubsPlayerYearRows, yearRows, "No yearly breakdown available yet.");
+  if (yearRows.length) {
+    renderTableRows(clubsPlayerYearRows, yearRows, "No yearly breakdown available yet.");
+    clubsPlayerYearTable.hidden = false;
+    clubsPlayerYearEmpty.hidden = true;
+  } else {
+    clubsPlayerYearRows.innerHTML = "";
+    clubsPlayerYearTable.hidden = true;
+    clubsPlayerYearEmpty.hidden = false;
+    clubsPlayerYearEmptyTitle.textContent = "No season statistics yet";
+    clubsPlayerYearEmptyMessage.textContent = "Season statistics will appear here once a match has been recorded for your player profile.";
+  }
 
   const clubRows = [];
   const memberships = (member.club_memberships || [])

@@ -184,6 +184,9 @@ try:
         build_fielding_rankings,
         build_combined_player_stats,
         club_recent_form,
+        _dashboard_season_years,
+        _filter_fixtures_by_year,
+        _filter_archives_by_year,
         _build_materialized_member_stats,
         canonical_phone,
         canonical_archive_uploads,
@@ -266,6 +269,9 @@ except ModuleNotFoundError:
         build_fielding_rankings,
         build_combined_player_stats,
         club_recent_form,
+        _dashboard_season_years,
+        _filter_fixtures_by_year,
+        _filter_archives_by_year,
         _build_materialized_member_stats,
         canonical_phone,
         canonical_archive_uploads,
@@ -769,7 +775,9 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
     viewer_display_name = "Signed in"
     snapshot_title = "No player selected"
     snapshot_details = "Sign in with your player profile to see your totals here."
-    year_rows_html = '<tr><td colspan="22">Loading year wise breakdown...</td></tr>'
+    year_rows_html = ""
+    year_table_hidden = True
+    year_empty_message = "Link a player profile to see your season statistics."
     club_rows_html = '<tr><td colspan="22">Loading club wise breakdown...</td></tr>'
 
     def _format_stat(value: Any, decimals: int = 0) -> str:
@@ -949,18 +957,36 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
                     snapshot_bits.append(f'Next: {next_game.get("date_label") or "Game"} vs {next_game.get("opponent") or "TBD"}')
                 snapshot_details = " · ".join(snapshot_bits)
 
-                year_rows: list[str] = []
-                year_summary_rows = dashboard.get("member_year_stats", []) or []
-                for year in dashboard.get("ranking_years", []) or []:
-                    year_row = next(
-                        (
-                            item
-                            for item in year_summary_rows
-                            if str(item.get("season_year") or "").strip() == str(year)
-                            and _row_matches_member(item)
-                        ),
-                        {},
+                def _year_row_has_data(row: dict[str, Any]) -> bool:
+                    return any(
+                        int(row.get(key) or 0) > 0
+                        for key in (
+                            "matches",
+                            "batting_innings",
+                            "runs",
+                            "balls",
+                            "wickets",
+                            "catches",
+                            "fours",
+                            "sixes",
+                            "highest_score",
+                            "scores_25_plus",
+                            "scores_50_plus",
+                            "scores_100_plus",
+                        )
                     )
+
+                year_summary_rows = [
+                    item
+                    for item in store.get("member_year_stats", []) or []
+                    if str(item.get("member_id") or "").strip() == str(member.get("id") or "").strip()
+                    and _year_row_has_data(item)
+                ]
+                year_rows: list[str] = []
+                for year_row in sorted(year_summary_rows, key=lambda item: str(item.get("season_year") or ""), reverse=True):
+                    year = str(year_row.get("season_year") or "")
+                    if not year:
+                        continue
                     year_no = max(0, int(year_row.get("batting_innings", 0) or 0) - int(year_row.get("outs", 0) or 0))
                     year_hs = _highest_score_for(str(year))
                     year_rows.append(
@@ -985,6 +1011,9 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
                     )
                 if year_rows:
                     year_rows_html = "".join(year_rows)
+                    year_table_hidden = False
+                else:
+                    year_empty_message = "Season statistics will appear here once a match has been recorded for your player profile."
 
                 club_rows: list[str] = []
                 club_summary_rows = dashboard.get("member_club_stats", []) or []
@@ -1120,7 +1149,7 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
         <link rel="stylesheet" href="/assets/styles.css?v=20261202namescaptains" />
         <link rel="stylesheet" href="/assets/app_polish.css?v=20261201brand" />
         <link rel="stylesheet" href="/assets/sports-system.css?v=20261201brand" />
-        <link rel="stylesheet" href="/assets/public_match.css?v=20261201brand" />
+        <link rel="stylesheet" href="/assets/public_match.css?v=20261230emptyyears" />
         <link rel="stylesheet" href="/assets/report_type.css?v=20261201heading16b" />
       </head>
       <body>
@@ -1153,7 +1182,7 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
               <section class="clubs-section">
                 <div class="pm-subhead"><h2>Year wise</h2></div>
                 <div class="pm-table-wrap">
-                  <table class="pm-table pm-combined">
+                  <table id="clubsPlayerYearTable" class="pm-table pm-combined"{" hidden" if year_table_hidden else ""}>
                     <thead>
                       <tr class="pm-band"><th></th><th colspan="13" class="pm-g-bat pm-tl pm-tr">Batting</th><th class="pm-gap"></th><th colspan="3" class="pm-g-bowl pm-tl pm-tr">Bowling</th><th class="pm-gap"></th><th colspan="2" class="pm-g-field pm-tl pm-tr">Fielding</th></tr>
                       <tr>
@@ -1185,6 +1214,10 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
                     </thead>
                     <tbody id="clubsPlayerYearRows">{year_rows_html}</tbody>
                   </table>
+                </div>
+                <div id="clubsPlayerYearEmpty" class="clubs-stats-empty" role="status"{" hidden" if not year_table_hidden else ""}>
+                  <strong id="clubsPlayerYearEmptyTitle">{"No season statistics yet" if member else "Player profile needed"}</strong>
+                  <p id="clubsPlayerYearEmptyMessage">{html.escape(year_empty_message)}</p>
                 </div>
               </section>
               <section class="clubs-section">
@@ -1233,7 +1266,7 @@ def _clubs_page_html(request: Request, search: str = "", focus_club_id: str = ""
           </main>
         </div>
         <script src="/assets/multipage.js?v=20261201tableguard"></script>
-        <script src="/assets/clubs.js?v=20261203clubscope"></script>
+        <script src="/assets/clubs.js?v=20261230emptyyears"></script>
       </body>
     </html>
     """
@@ -5233,14 +5266,75 @@ def _club_season_rankings(store: dict[str, Any], club: dict[str, Any], season: s
     }
 
 
-def _season_rankings(store: dict[str, Any]) -> dict[str, Any]:
+def _ranking_season_years(store: dict[str, Any]) -> list[str]:
+    current_year = datetime.now(ZoneInfo(APP_TIMEZONE)).year
+    years = {
+        str(year).strip()
+        for year in _dashboard_season_years(store)
+        if re.fullmatch(r"20\d{2}", str(year).strip()) and int(str(year).strip()) <= current_year
+    }
+    years.add(str(current_year))
+    for stats_key in ("member_year_stats", "club_year_stats"):
+        for row in store.get(stats_key, []) or []:
+            year = str(row.get("season_year") or "").strip()
+            if re.fullmatch(r"20\d{2}", year) and int(year) <= current_year:
+                years.add(year)
+    return sorted(years, key=lambda value: int(value), reverse=True)
+
+
+def _rankings_club_leaders(store: dict[str, Any], season: str) -> list[dict[str, Any]]:
+    leaders = []
+    for club in store.get("clubs", []) or []:
+        club_id = str(club.get("id") or "")
+        club_store = scoped_store_for_club(store, club)
+        fixtures = _filter_fixtures_by_year(_club_stat_fixtures(store, club), season)
+        archives = _filter_archives_by_year(club_store.get("archive_uploads", []) or [], season)
+        year_store = dict(club_store)
+        year_store["fixtures"] = fixtures
+        year_store["archive_uploads"] = archives
+        summary = build_summary(year_store)
+        matches_played = int(summary.get("matches_played") or 0)
+        matches_won = int(summary.get("matches_won") or 0)
+        matches_lost = int(summary.get("matches_lost") or 0)
+        matches_nr = int(summary.get("matches_nr") or 0)
+        matches_decided = int(summary.get("matches_decided") or 0)
+        if matches_played <= 0 and matches_won <= 0:
+            continue
+        leaders.append(
+            {
+                "club_id": club_id,
+                "club_name": str(club.get("name") or ""),
+                "short_name": _scorecard_club_code(str(club.get("name") or "")),
+                "matches_played": matches_played,
+                "matches_won": matches_won,
+                "matches_lost": matches_lost,
+                "matches_decided": matches_decided,
+                "matches_nr": matches_nr,
+                "recent_form": club_recent_form(fixtures, archives, club, limit=5),
+                "win_rate": matches_won / matches_played if matches_played else 0.0,
+            }
+        )
+    leaders.sort(
+        key=lambda item: (
+            -float(item.get("win_rate") or 0),
+            -int(item.get("matches_won") or 0),
+            -int(item.get("matches_played") or 0),
+            str(item.get("club_name") or ""),
+        )
+    )
+    return [dict(row, rank=index + 1) for index, row in enumerate(leaders[:10])]
+
+
+def _season_rankings(store: dict[str, Any], season_year: str = "") -> dict[str, Any]:
     key = str(store.get("_cache_signature") or "")
-    if key and _RANKINGS_CACHE["key"] == key:
+    requested_season = str(season_year or "").strip()
+    cache_key = f"{key}|{requested_season or 'latest'}"
+    if key and _RANKINGS_CACHE["key"] == cache_key:
         return _RANKINGS_CACHE["payload"]
     this_year = datetime.now(ZoneInfo(APP_TIMEZONE)).year
     rows = [row for row in store.get("member_year_stats", []) or [] if isinstance(row, dict) and int(row.get("matches") or 0) > 0]
     years = sorted({int(str(row.get("season_year"))) for row in rows if str(row.get("season_year") or "").isdigit() and int(str(row.get("season_year"))) <= this_year})
-    season = years[-1] if years else this_year
+    season = requested_season or (str(years[-1]) if years else str(this_year))
     season_rows = [row for row in rows if str(row.get("season_year") or "") == str(season)]
     qualified_rows = [row for row in season_rows if int(row.get("matches") or 0) >= _RANKINGS_MINIMUM_MATCHES]
     trend_seasons = years[-5:]
@@ -5327,7 +5421,7 @@ def _season_rankings(store: dict[str, Any]) -> dict[str, Any]:
         "minimum_matches": _RANKINGS_MINIMUM_MATCHES,
     }
     if key:
-        _RANKINGS_CACHE.update({"key": key, "payload": payload})
+        _RANKINGS_CACHE.update({"key": cache_key, "payload": payload})
     return payload
 
 
@@ -5392,14 +5486,19 @@ def rankings(
     x_auth_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
     store = load_store()
-    full = _season_rankings(store)
+    season_years = _ranking_season_years(store)
+    current_year = str(datetime.now(ZoneInfo(APP_TIMEZONE)).year)
+    requested_year = str(year or "").strip()
+    selected_year = requested_year if requested_year in season_years else current_year
+    full = _season_rankings(store, selected_year)
+    club_leaders = _rankings_club_leaders(store, selected_year)
     club = None
     club_payload = None
     clean_club_id = str(club_id or "").strip()
     if clean_club_id:
         club = next((item for item in store.get("clubs", []) or [] if str(item.get("id") or "") == clean_club_id), None)
         if club:
-            club_payload = _club_season_rankings(store, club, str(year or full["season"]))
+            club_payload = _club_season_rankings(store, club, selected_year)
     member_id = ""
     token = _auth_token_from_request(request, x_auth_token)
     if token:
@@ -5427,7 +5526,7 @@ def rankings(
                 "me": me, "ranked_players": len(rows)}
 
     if club_payload:
-        season = str(year or full["season"])
+        season = selected_year
         club_top = {}
         club_me_member_ids = set()
         if member_id:
@@ -5452,7 +5551,9 @@ def rankings(
         }
         return {
             "season": season,
+            "season_years": season_years,
             "minimum_matches": _RANKINGS_MINIMUM_MATCHES,
+            "club_leaders": club_leaders,
             "signed_in": bool(member_id) or bool(token),
             "linked_player": bool(member_id),
             "club": club_payload["club"],
@@ -5464,8 +5565,10 @@ def rankings(
         }
 
     return {
-        "season": full["season"],
+        "season": selected_year,
+        "season_years": season_years,
         "minimum_matches": full["minimum_matches"],
+        "club_leaders": club_leaders,
         "signed_in": bool(member_id) or bool(token),
         "linked_player": bool(member_id),
         "batting": top("batting"),
@@ -10620,13 +10723,29 @@ class ClubRegisterRequest(BaseModel):
     admin_name: str
     mobile: str = ""
     email: str = ""
-    password: str
+    password: str = ""
     also_player: bool = False
+    oauth_ticket: str = ""
 
 
 @app.post("/api/auth/register-club")
-def register_club(request: ClubRegisterRequest, response: Response) -> dict[str, Any]:
+def register_club(request: ClubRegisterRequest, response: Response, http_request: Request) -> dict[str, Any]:
     ensure_auth_schema()
+    oauth_pending = (
+        _oauth_pending_get(
+            request.oauth_ticket,
+            kind="club_register",
+            browser=http_request.cookies.get(_OAUTH_BROWSER_COOKIE),
+        )
+        if str(request.oauth_ticket or "").strip()
+        else None
+    )
+    if str(request.oauth_ticket or "").strip() and not oauth_pending:
+        raise HTTPException(status_code=400, detail="Your Google sign-in expired. Tap Register club with Google again.")
+    if oauth_pending and oauth_pending.get("email_verified"):
+        request.email = str(oauth_pending.get("email") or "")
+    if oauth_pending:
+        request.password = secrets.token_urlsafe(24)
     club_name = " ".join(str(request.club_name or "").split())[:80]
     city = " ".join(str(request.club_city or "").split())[:80]
     country = " ".join(str(request.club_country or "").split())[:80]
@@ -10637,21 +10756,32 @@ def register_club(request: ClubRegisterRequest, response: Response) -> dict[str,
         raise HTTPException(status_code=400, detail="Enter the club's name, city and country.")
     if not admin_name:
         raise HTTPException(status_code=400, detail="Enter your name (the club admin).")
-    if not mobile and not email:
+    if not mobile and not email and not oauth_pending:
         raise HTTPException(status_code=400, detail="Add a mobile number or an email - you'll use it to sign in.")
     if mobile and len(mobile) < 10:
         raise HTTPException(status_code=400, detail="That mobile number is too short.")
     if email and "@" not in email:
         raise HTTPException(status_code=400, detail="That email address doesn't look right.")
-    if len(str(request.password or "").strip()) < 4:
+    if not oauth_pending and len(str(request.password or "").strip()) < 4:
         raise HTTPException(status_code=400, detail="The password must be at least 4 characters.")
     store = load_store()
     existing_club = _find_club_by_name(store, club_name) or (_find_club_by_name(store, request.club_short_name) if str(request.club_short_name or "").strip() else None)
     if existing_club:
         raise HTTPException(status_code=409, detail=f"{existing_club.get('name') or club_name} is already registered. Ask its club admin to add you, or register as a player and pick it.")
     with _auth_connection() as connection:
-        if connection.execute("SELECT 1 FROM app_users WHERE (mobile = ? AND ? <> '') OR (email = ? AND ? <> '')", (mobile, mobile, email, email)).fetchone():
-            raise HTTPException(status_code=409, detail="An account with this mobile number or email already exists. Sign in first; the superadmin can then make you the admin of your new club.")
+        if oauth_pending:
+            _oauth_ensure_tables(connection)
+        if email and connection.execute("SELECT 1 FROM app_users WHERE lower(email) = lower(?)", (email,)).fetchone():
+            if oauth_pending:
+                raise HTTPException(status_code=409, detail="This Google account already belongs to a CricketCanClubs account. Sign in to that account and ask the superadmin to assign it club admin access.")
+            raise HTTPException(status_code=409, detail="An account with this email already exists. Sign in first; the superadmin can then make you the admin of your new club.")
+        if mobile and connection.execute("SELECT 1 FROM app_users WHERE mobile = ?", (mobile,)).fetchone():
+            raise HTTPException(status_code=409, detail="An account with this mobile number already exists. Sign in first; the superadmin can then make you the admin of your new club.")
+        if oauth_pending and connection.execute(
+            "SELECT 1 FROM app_oauth_identities WHERE provider = ? AND subject = ?",
+            (oauth_pending["provider"], oauth_pending["subject"]),
+        ).fetchone():
+            raise HTTPException(status_code=409, detail="This Google account is already linked to a CricketCanClubs account. Sign in to that account and ask the superadmin to assign it club admin access.")
     with _store_write_lock():
         store = load_store()
         club, created = _create_club_record(store, club_name, city, country, about="Registered by its club admin")
@@ -10683,14 +10813,19 @@ def register_club(request: ClubRegisterRequest, response: Response) -> dict[str,
             "INSERT INTO app_user_club_roles (user_id, club_id, role_name, created_at) VALUES (?, ?, 'club_admin', ?) ON CONFLICT(user_id, club_id, role_name) DO UPDATE SET created_at = excluded.created_at",
             (user_id, club_id, now_iso()),
         )
+        if oauth_pending:
+            _oauth_link_identity(connection, oauth_pending, user_id)
         connection.execute("INSERT INTO app_auth_sessions (token, user_id, current_club_id, created_at) VALUES (?, ?, ?, ?)", (token, user_id, club_id, now_iso()))
         user_row = connection.execute("SELECT * FROM app_users WHERE id = ?", (user_id,)).fetchone()
     _set_auth_cookies(response, token, club_id)
     _audit_event("club.register", "club", club_id, actor=user_row, club_id=club_id, club_name=str(club.get("name") or ""),
                  details={"admin": admin_name, "also_player": bool(request.also_player), "city": city, "country": country}, source="api")
+    if oauth_pending:
+        _oauth_pending_delete(request.oauth_ticket)
     return {
         "message": f"{club.get('name')} is registered and you are its club admin.",
         "token": token,
+        "oauth": bool(oauth_pending),
         "club": {"id": club_id, "name": club.get("name"), "short_name": club.get("short_name"), "city": city, "country": country},
         "user": _auth_user_payload(user_row, club_id),
     }
@@ -10785,7 +10920,7 @@ def _oauth_pending_get(ticket: Any, kind: str = "register", browser: Any = None)
     clean = str(ticket or "").strip()
     if not clean:
         return None
-    limit = _OAUTH_TICKET_MINUTES if kind == "register" else _OAUTH_DONE_MINUTES
+    limit = _OAUTH_TICKET_MINUTES if kind in {"register", "club_register"} else _OAUTH_DONE_MINUTES
     ensure_auth_schema()
     with _auth_connection() as connection:
         _oauth_ensure_tables(connection)
@@ -10848,6 +10983,12 @@ def _oauth_error_redirect(message: str) -> RedirectResponse:
 
 def _oauth_link_error_redirect(message: str) -> RedirectResponse:
     response = RedirectResponse(url=f"/profile?{urlencode({'oauth_link_error': message})}", status_code=303)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _oauth_club_register_error_redirect(message: str) -> RedirectResponse:
+    response = RedirectResponse(url=f"/register-club?{urlencode({'oauth_error': message})}", status_code=303)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -10934,9 +11075,10 @@ def oauth_link(request: Request) -> dict[str, str]:
     return response
 
 
-@app.get("/auth/oauth/{provider}/start")
-def oauth_start(provider: str, request: Request, next: str = "") -> RedirectResponse:
+def _oauth_start_response(provider: str, request: Request, next_url: str = "", flow: str = "signin") -> RedirectResponse:
     if provider not in oauth_login.PROVIDERS or not oauth_login.enabled_providers().get(provider):
+        if flow == "club_register":
+            return _oauth_club_register_error_redirect("Google sign-in isn't configured yet.")
         return _oauth_error_redirect("That sign-in option isn't switched on yet.")
     state = oauth_login.new_state()
     browser = str(request.cookies.get(_OAUTH_BROWSER_COOKIE) or "") or secrets.token_urlsafe(18)
@@ -10945,15 +11087,25 @@ def oauth_start(provider: str, request: Request, next: str = "") -> RedirectResp
         _oauth_ensure_tables(connection)
         connection.execute("DELETE FROM app_oauth_states WHERE created_at < ?", (time_module.time() - _OAUTH_STATE_MINUTES * 60,))
         connection.execute(
-            "INSERT INTO app_oauth_states (state, provider, nonce, code_verifier, next_url, browser, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (state["state"], provider, state["nonce"], state["code_verifier"], _oauth_safe_next(next), browser, time_module.time()),
+            "INSERT INTO app_oauth_states (state, provider, nonce, code_verifier, next_url, browser, flow, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (state["state"], provider, state["nonce"], state["code_verifier"], _oauth_safe_next(next_url), browser, flow, time_module.time()),
         )
-    logger.info("OAuth sign-in started. provider=%s", provider)
+    logger.info("OAuth flow started. provider=%s flow=%s", provider, flow)
     response = RedirectResponse(url=oauth_login.authorize_url(provider, str(request.base_url), state), status_code=303)
     response.headers["Cache-Control"] = "no-store"
     response.set_cookie(_OAUTH_BROWSER_COOKIE, browser, max_age=3600, httponly=True, samesite="lax", path="/",
                         secure=str(oauth_login.public_base_url(str(request.base_url))).startswith("https://"))
     return response
+
+
+@app.get("/auth/oauth/{provider}/start")
+def oauth_start(provider: str, request: Request, next: str = "") -> RedirectResponse:
+    return _oauth_start_response(provider, request, next_url=next)
+
+
+@app.get("/auth/oauth/google/club-register")
+def oauth_club_register_start(request: Request) -> RedirectResponse:
+    return _oauth_start_response("google", request, flow="club_register")
 
 
 def _oauth_callback(provider: str, request: Request, code: str, state: str, error: str, apple_user: str = "") -> RedirectResponse:
@@ -10967,16 +11119,22 @@ def _oauth_callback(provider: str, request: Request, code: str, state: str, erro
         if saved:
             connection.execute("DELETE FROM app_oauth_states WHERE state = ?", (str(state or ""),))  # one use only
     flow = str(saved["flow"] or "signin") if saved else "signin"
-    if flow == "link" and (
+    if flow in {"link", "club_register"} and (
         not saved["browser"]
         or not hmac.compare_digest(str(saved["browser"]), str(request.cookies.get(_OAUTH_BROWSER_COOKIE) or ""))
     ):
+        if flow == "club_register":
+            return _oauth_club_register_error_redirect("The Google registration request could not be confirmed. Start again.")
         return _oauth_link_error_redirect("The account-link request could not be confirmed. Sign in again and retry.")
     if error:
+        if flow == "club_register":
+            return _oauth_club_register_error_redirect("Google sign-in was cancelled. No club account was created.")
         if flow == "link":
             return _oauth_link_error_redirect("Google sign-in was cancelled. No account was linked.")
         return _oauth_error_redirect(f"{label} sign-in was cancelled." if "cancel" in error.lower() or error == "access_denied" else f"{label} sign-in didn't work ({error[:60]}). Please try again.")
     if not saved or float(saved["created_at"] or 0) < time_module.time() - _OAUTH_STATE_MINUTES * 60:
+        if flow == "club_register":
+            return _oauth_club_register_error_redirect("The Google registration request expired. Start again.")
         if flow == "link":
             return _oauth_link_error_redirect("The account-link request expired. Sign in again and retry.")
         return _oauth_error_redirect(f"The {label} sign-in expired. Please try again.")
@@ -10998,16 +11156,57 @@ def _oauth_callback(provider: str, request: Request, code: str, state: str, erro
         person = oauth_login.check_claims(provider, claims, saved["nonce"])
     except oauth_login.OAuthError as exc:
         logger.warning("OAuth sign-in refused. provider=%s reason=%s", provider, exc)
+        if flow == "club_register":
+            return _oauth_club_register_error_redirect(str(exc))
         if flow == "link":
             return _oauth_link_error_redirect(str(exc))
         return _oauth_error_redirect(str(exc))
     except Exception:
         logger.exception("OAuth sign-in failed. provider=%s", provider)
+        if flow == "club_register":
+            return _oauth_club_register_error_redirect(f"{label} sign-in didn't work. Please try again.")
         if flow == "link":
             return _oauth_link_error_redirect(f"{label} sign-in didn't work. Please try again.")
         return _oauth_error_redirect(f"{label} sign-in didn't work. Please try again.")
     if provider == "apple" and not person["name"]:
         person["name"] = oauth_login.apple_user_name(apple_user)
+    if flow == "club_register":
+        with _auth_connection() as connection:
+            _oauth_ensure_tables(connection)
+            existing = connection.execute(
+                """
+                SELECT 1 FROM app_oauth_identities WHERE provider = ? AND subject = ?
+                UNION
+                SELECT 1 FROM app_users WHERE ? = 1 AND lower(email) = lower(?)
+                LIMIT 1
+                """,
+                (provider, person["subject"], int(person["email_verified"]), person["email"]),
+            ).fetchone()
+            if existing:
+                return _oauth_club_register_error_redirect(
+                    "This Google account already belongs to a CricketCanClubs account. Sign in to that account and ask the superadmin to assign it club admin access."
+                )
+            ticket = secrets.token_urlsafe(24)
+            connection.execute(
+                """
+                INSERT INTO app_oauth_pending
+                  (ticket, kind, provider, subject, email, email_verified, name, next_url, browser, created_at)
+                VALUES (?, 'club_register', ?, ?, ?, ?, ?, '', ?, ?)
+                """,
+                (
+                    ticket,
+                    provider,
+                    person["subject"],
+                    person["email"],
+                    int(person["email_verified"]),
+                    person["name"],
+                    saved["browser"],
+                    time_module.time(),
+                ),
+            )
+        response = RedirectResponse(url=f"/register-club?{urlencode({'oauth': ticket})}", status_code=303)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     if flow == "link":
         try:
             with _auth_connection() as connection:
@@ -11081,10 +11280,13 @@ def oauth_callback_post(
 
 
 @app.get("/api/auth/oauth/pending")
-def oauth_pending(request: Request, ticket: str = "") -> dict[str, Any]:
-    pending = _oauth_pending_get(ticket, browser=request.cookies.get(_OAUTH_BROWSER_COOKIE))
+def oauth_pending(request: Request, ticket: str = "", kind: str = "register") -> dict[str, Any]:
+    if kind not in {"register", "club_register"}:
+        raise HTTPException(status_code=400, detail="Unknown registration type.")
+    pending = _oauth_pending_get(ticket, kind=kind, browser=request.cookies.get(_OAUTH_BROWSER_COOKIE))
     if not pending:
-        raise HTTPException(status_code=404, detail="Your Google sign-in expired. Tap Continue with Google again.")
+        prompt = "Register club with Google" if kind == "club_register" else "Continue with Google"
+        raise HTTPException(status_code=404, detail=f"Your Google sign-in expired. Tap {prompt} again.")
     store = _safe_load_store_for_auth("oauth.pending")
     member = next((item for item in store.get("members", []) or [] if str(item.get("id") or "") == str(pending.get("member_id") or "")), None) if pending.get("member_id") else None
     club = _primary_club_for_member(store, member) if member else None

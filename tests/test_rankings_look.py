@@ -3,6 +3,7 @@ stats, rankings"): the rankings page has Batters / Bowlers / Fielders / Clubs / 
 club, and the Captains tab counts matches captained this season and wins. README "Video look"."""
 
 from app import main as m
+from starlette.requests import Request
 
 STORE = {
     "clubs": [
@@ -75,3 +76,79 @@ def test_unknown_captain_name_is_skipped(monkeypatch):
 def test_rankings_api_has_captains_and_clubs(monkeypatch):
     payload = m._season_rankings({"members": [], "member_year_stats": [], "clubs": []})
     assert payload["captains"] == []
+
+
+def test_rankings_seasons_include_year_stats_and_current_year():
+    current_year = str(m.datetime.now(m.ZoneInfo(m.APP_TIMEZONE)).year)
+    years = m._ranking_season_years({
+        "fixtures": [],
+        "archive_uploads": [],
+        "member_year_stats": [{"season_year": "2025"}, {"season_year": "2999"}],
+        "club_year_stats": [{"season_year": "2024"}],
+    })
+    assert years == sorted({current_year, "2025", "2024"}, reverse=True)
+
+
+def test_rankings_api_defaults_to_current_year_and_accepts_selected_year(monkeypatch):
+    current_year = str(m.datetime.now(m.ZoneInfo(m.APP_TIMEZONE)).year)
+    store = {"clubs": []}
+    seasons_seen = []
+
+    def season_rankings(_store, season):
+        seasons_seen.append(season)
+        return {
+            "minimum_matches": 3,
+            "batting": [],
+            "bowling": [],
+            "fielding": [],
+            "captains": [],
+            "captain_member_ids": [],
+        }
+
+    monkeypatch.setattr(m, "load_store", lambda: store)
+    monkeypatch.setattr(m, "_ranking_season_years", lambda _store: [current_year, "2025"])
+    monkeypatch.setattr(m, "_season_rankings", season_rankings)
+    monkeypatch.setattr(m, "_rankings_club_leaders", lambda _store, _season: [])
+    request = Request({"type": "http", "headers": []})
+
+    default_payload = m.rankings(request, x_auth_token=None)
+    selected_payload = m.rankings(request, year="2025", x_auth_token=None)
+
+    assert default_payload["season"] == current_year
+    assert selected_payload["season"] == "2025"
+    assert seasons_seen == [current_year, "2025"]
+
+
+def test_rankings_club_standings_are_filtered_to_selected_year(monkeypatch):
+    fixtures = [
+        {"id": "match-2025", "date": "2025-06-01", "won": 1, "lost": 0, "nr": 0},
+        {"id": "match-2026", "date": "2026-06-01", "won": 0, "lost": 1, "nr": 0},
+    ]
+    club = {"id": "club-1", "name": "Heartlake Cricket Club"}
+    store = {"clubs": [club], "fixtures": fixtures, "archive_uploads": []}
+    monkeypatch.setattr(m, "scoped_store_for_club", lambda _store, _club: dict(_store))
+    monkeypatch.setattr(m, "_club_stat_fixtures", lambda _store, _club: fixtures)
+    monkeypatch.setattr(
+        m,
+        "build_summary",
+        lambda year_store: {
+            "matches_played": len(year_store["fixtures"]),
+            "matches_won": sum(row["won"] for row in year_store["fixtures"]),
+            "matches_lost": sum(row["lost"] for row in year_store["fixtures"]),
+            "matches_nr": sum(row["nr"] for row in year_store["fixtures"]),
+            "matches_decided": len(year_store["fixtures"]),
+        },
+    )
+    monkeypatch.setattr(
+        m,
+        "club_recent_form",
+        lambda year_fixtures, _archives, _club, limit=5: [row["id"] for row in year_fixtures[:limit]],
+    )
+
+    standings = m._rankings_club_leaders(store, "2025")
+
+    assert len(standings) == 1
+    assert standings[0]["matches_played"] == 1
+    assert standings[0]["matches_won"] == 1
+    assert standings[0]["matches_lost"] == 0
+    assert standings[0]["recent_form"] == ["match-2025"]
