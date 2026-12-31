@@ -1,0 +1,65 @@
+/* Animated 2D ground (cc_ground.js) - live match page and the Score page's optional "where did it go?" field.
+   README "Animated ground" (Dec 29 2026). */
+.cg-wrap { position: relative; width: 100%; max-width: 440px; margin: 0 auto; }
+.cg-svg { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.cg-stands { fill: #1e293b; }
+.cg-rope { fill: none; stroke: #fff; stroke-width: 1.3; opacity: .9; }
+.cg-rope-flash { fill: none; stroke: #facc15; stroke-width: 4; stroke-linecap: round; }
+.cg-ring { fill: none; stroke: rgba(255,255,255,.45); stroke-width: .7; stroke-dasharray: 2.5 3; }
+.cg-pitch { fill: #d9c08a; stroke: #c2a46a; stroke-width: .5; }
+.cg-crease { stroke: #fff; stroke-width: .7; }
+.cg-stumps line { stroke: #fef3c7; stroke-width: 1.1; stroke-linecap: round; }
+.cg-stumps .cg-bails { stroke: #f59e0b; stroke-width: .7; }
+.cg-fielder circle, .cg-keeper circle, .cg-bowler circle { fill: #1d4ed8; stroke: #fff; stroke-width: .6; }
+.cg-fielder .cg-head, .cg-keeper .cg-head, .cg-bowler .cg-head, .cg-bat .cg-head { fill: #fde68a; stroke: none; }
+.cg-keeper circle:first-child { fill: #0f766e; }
+.cg-bat circle { fill: #f8fafc; stroke: #0f172a; stroke-width: .6; }
+.cg-bat .cg-blade { fill: #a16207; }
+.cg-umpire circle { fill: #f8fafc; stroke: #0f172a; stroke-width: .6; }
+.cg-umpire rect { fill: #0f172a; }
+.cg-fielder.is-catch circle:first-child { fill: #f43f5e; stroke: #fff; stroke-width: 1.4; }
+.cg-ball { fill: #ef4444; stroke: #7f1d1d; stroke-width: .4; }
+.cg-shadow { fill: rgba(0,0,0,.6); }
+.cg-burst { fill: none; stroke: #f43f5e; stroke-width: 2; }
+.cg-trail { fill: none; stroke: rgba(255,255,255,.75); stroke-width: .9; stroke-dasharray: 2 2; }
+.cg-spot { fill: none; stroke: #facc15; stroke-width: 1.4; }
+.cg-spot.is-guess { stroke-dasharray: 1.6 1.6; }
+.cg-label rect { fill: #334155; stroke: rgba(255,255,255,.7); stroke-width: .6; }
+.cg-label text { fill: #fff; font: 900 12px Roboto, Inter, system-ui, sans-serif; letter-spacing: .02em; }
+.cg-label.is-four rect { fill: #2563eb; }
+.cg-label.is-six rect { fill: #7c3aed; }
+.cg-label.is-w rect { fill: #e11d48; }
+.cg-label.is-run rect { fill: #059669; }
+.cg-label.is-x rect { fill: #d97706; }
+.cg-label.is-dot rect { fill: #475569; }
+
+/* live match page */
+.pm-ground { margin: 4px 0 12px; padding: 10px; border-radius: 18px; background: #0f172a; color: #e2e8f0; }
+.pm-ground-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 2px 8px; font: 700 13px Inter, system-ui, sans-serif; }
+.pm-ground-note { margin: 8px 2px 0; font: 500 12px/1.35 Inter, system-ui, sans-serif; color: #cbd5e1; text-align: center; }
+.pm-app .pm-ground-btn { min-height: 0 !important; padding: 5px 12px !important; border-radius: 999px !important; border: 1px solid rgba(255,255,255,.4) !important;
+  background: rgba(255,255,255,.1) !important; color: #fff !important; font: 700 12px Inter, system-ui, sans-serif !important; box-shadow: none !important; cursor: pointer; }
+.pm-reel-caption { margin: 8px 2px 0; text-align: center; font: 600 14px/1.35 Inter, system-ui, sans-serif; color: #fff; min-height: 2.7em; }
+.pm-reel-caption small { display: block; font-weight: 500; color: #cbd5e1; font-size: 12px; }
+.pm-stage { display: grid; gap: 0; }
+@media (min-width: 860px) {
+  .pm-stage { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .pm-stage .pm-ballcard { margin-top: 4px; }
+}
+.pm-worm { margin: 6px 0 14px; padding: 12px 12px 8px; border: 1px solid #e2e8f0; border-radius: 16px; background: #fff; }
+.pm-worm h2 { margin: 0 0 6px; font: 700 15px Inter, system-ui, sans-serif; color: #0f172a; }
+.pm-worm svg { display: block; width: 100%; height: auto; }
+.pm-worm-key { display: flex; flex-wrap: wrap; gap: 12px; margin: 4px 0 0; font: 600 12px Inter, system-ui, sans-serif; color: #334155; }
+.pm-worm-key i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+
+/* Score page: optional "where did it go?" */
+.qs-shot { margin: 0 0 10px; padding: 8px 10px; border-radius: 14px; background: #f1f5f9; }
+.qs-shot-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.qs-shot-row p { margin: 0; font: 600 13px/1.3 Inter, system-ui, sans-serif; color: #334155; }
+.qs-shot-field { display: grid; grid-template-columns: minmax(120px, 170px) 1fr; gap: 10px; align-items: center; margin-top: 8px; }
+.qs-shot-field .cg-picker { cursor: crosshair; border-radius: 50%; }
+.qs-shot-field p { margin: 0; font: 500 12px/1.4 Inter, system-ui, sans-serif; color: #475569; }
+.cg-pick-mark circle { fill: rgba(250, 204, 21, .35); stroke: #facc15; stroke-width: 1.4; }
+.cg-pick-mark .cg-pick-dot { fill: #ef4444; stroke: #fff; stroke-width: .8; }
+.cg-pick-line { stroke: #fff; stroke-width: 1; stroke-dasharray: 2 2; }
+.qs-sheet .qs-shot-field { grid-template-columns: minmax(140px, 190px) 1fr; }

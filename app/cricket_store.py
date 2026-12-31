@@ -620,6 +620,19 @@ def _normalize_scorebook_slots(entries: list[dict[str, Any]] | None) -> list[dic
     return normalized
 
 
+
+def normalize_shot_coordinate(value: Any) -> float | None:
+    """One coordinate of a tapped shot spot: -1..1 across the field drawing (0 = middle of the pitch), or None."""
+    if value is None or value == "":
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return round(max(-1.0, min(1.0, number)), 3)
+
 def normalize_scorebook_ball(entry: dict[str, Any]) -> dict[str, Any]:
     normalized = dict(entry)
     normalized.setdefault("id", str(uuid.uuid4())[:8])
@@ -648,6 +661,13 @@ def normalize_scorebook_ball(entry: dict[str, Any]) -> dict[str, Any]:
         normalized["extras_type"] = "none"
     for key in ["striker", "non_striker", "bowler", "wicket_type", "wicket_player", "fielder", "commentary", "new_batter"]:
         normalized[key] = re.sub(r"\s+", " ", str(normalized.get(key, "") or "").strip())
+    # Dec 29 2026: optional spot the ball went to, on the Score page's field drawing (README "Animated ground").
+    # Both or neither; a wide never reaches the bat, so it has no spot.
+    shot_x = normalize_shot_coordinate(normalized.get("shot_x"))
+    shot_y = normalize_shot_coordinate(normalized.get("shot_y"))
+    if shot_x is None or shot_y is None or normalized["extras_type"] == "wide":
+        shot_x = shot_y = None
+    normalized["shot_x"], normalized["shot_y"] = shot_x, shot_y
     retired_out = normalized["wicket_type"].lower() == "retired_out"
     if retired_out:
         normalized["wicket"] = False
@@ -4583,6 +4603,8 @@ def _schema_tables() -> str:
       fielder TEXT,
       commentary TEXT,
       new_batter TEXT,
+      shot_x REAL,
+      shot_y REAL,
       created_at TEXT,
       FOREIGN KEY (fixture_id, inning_number) REFERENCES fixture_scorebook_innings(fixture_id, inning_number) ON DELETE CASCADE
     );
@@ -5153,8 +5175,8 @@ def _write_relational_state(connection: sqlite3.Connection, store: dict[str, Any
                   heartlake_captain_member_id, heartlake_captain_name, status, heartlake_score, opponent_score,
                   result, venue, match_type, scheduled_time, overs, toss_winner, toss_decision, weather,
                   umpires, scorer, whatsapp_thread, notes, availability_seed_json,
-                  created_by_user_id, created_at, updated_by_user_id, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  created_by_user_id, created_at, updated_by_user_id, updated_at, team_name
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     fixture.get("id", ""),
@@ -5186,6 +5208,8 @@ def _write_relational_state(connection: sqlite3.Connection, store: dict[str, Any
                     fixture.get("created_at") or None,
                     fixture.get("updated_by_user_id") or None,
                     fixture.get("updated_at") or None,
+                    # Dec 31 2026: the home side's own team name when it isn't the club's (a club's 2nd league team)
+                    str(fixture.get("team_name") or "").strip() or None,
                 ),
             )
 
@@ -5342,8 +5366,8 @@ def _write_relational_state(connection: sqlite3.Connection, store: dict[str, Any
                         INSERT INTO fixture_scorebook_balls (
                           id, fixture_id, inning_number, over_number, ball_number, striker, non_striker,
                           bowler, runs_bat, extras_type, extras_runs, wicket, wicket_type, wicket_player,
-                          fielder, commentary, new_batter, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          fielder, commentary, new_batter, shot_x, shot_y, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             ball.get("id", str(uuid.uuid4())[:8]),
@@ -5363,6 +5387,8 @@ def _write_relational_state(connection: sqlite3.Connection, store: dict[str, Any
                             ball.get("fielder", ""),
                             ball.get("commentary", ""),
                             ball.get("new_batter", ""),
+                            normalize_shot_coordinate(ball.get("shot_x")) if normalize_shot_coordinate(ball.get("shot_y")) is not None else None,
+                            normalize_shot_coordinate(ball.get("shot_y")) if normalize_shot_coordinate(ball.get("shot_x")) is not None else None,
                             ball.get("created_at", now_iso()),
                         ),
                     )
@@ -5973,6 +5999,8 @@ def _read_relational_state(connection: sqlite3.Connection) -> dict[str, Any]:
                             "fielder": item["fielder"] or "",
                             "commentary": item["commentary"] or "",
                             "new_batter": item["new_batter"] or "",
+                            "shot_x": item["shot_x"] if "shot_x" in item.keys() else None,
+                            "shot_y": item["shot_y"] if "shot_y" in item.keys() else None,
                             "created_at": item["created_at"] or now_iso(),
                         }
                         for item in balls_by_innings.get((row["id"], inning_number), [])
@@ -5982,11 +6010,13 @@ def _read_relational_state(connection: sqlite3.Connection) -> dict[str, Any]:
 
         scorecard = scorecard_by_fixture.get(row["id"], {})
         availability_seed = json.loads(row["availability_seed_json"]) if row["availability_seed_json"] else []
+        own_team = (row["team_name"] if "team_name" in row.keys() else "") or ""
         fixtures.append(
             {
                 "id": row["id"],
                 "club_id": row["club_id"] or "",
-                "club_name": club_id_to_name.get(row["club_id"], ""),
+                "club_name": own_team or club_id_to_name.get(row["club_id"], ""),
+                **({"team_name": own_team, "club_short_name": own_team} if own_team else {}),
                 "date": row["date"] or "",
                 "date_label": row["date_label"] or "",
                 "opponent": canonical_team_name(row["opponent"] or ""),
@@ -6550,6 +6580,8 @@ def _ensure_database_now() -> None:
             ("created_at", "ALTER TABLE fixtures ADD COLUMN created_at TEXT"),
             ("updated_by_user_id", "ALTER TABLE fixtures ADD COLUMN updated_by_user_id INTEGER"),
             ("updated_at", "ALTER TABLE fixtures ADD COLUMN updated_at TEXT"),
+            # Dec 31 2026 (README "League teams: several teams of one club"): e.g. "Heartlake B" playing for club-heartlake
+            ("team_name", "ALTER TABLE fixtures ADD COLUMN team_name TEXT"),
         ]:
             if column_name not in existing_fixture_columns:
                 try:
@@ -6567,6 +6599,14 @@ def _ensure_database_now() -> None:
             except sqlite3.OperationalError as exc:
                 if "duplicate column name" not in str(exc).lower():
                     raise
+        # Dec 29 2026: where the ball went (optional tap on the Score page's field), for the animated ground
+        for shot_column in ("shot_x", "shot_y"):
+            if shot_column not in existing_ball_columns:
+                try:
+                    connection.execute(f"ALTER TABLE fixture_scorebook_balls ADD COLUMN {shot_column} REAL")
+                except sqlite3.OperationalError as exc:
+                    if "duplicate column name" not in str(exc).lower():
+                        raise
         existing_columns = {
             row[1]
             for row in connection.execute("PRAGMA table_info(members)").fetchall()

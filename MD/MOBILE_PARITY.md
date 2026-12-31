@@ -9,8 +9,10 @@ Parity rules:
 - Every user-visible feature added to one surface must be reflected in the other two surfaces.
 - Live match pages on all three surfaces show active watchers and cumulative score-check hits when a match is in progress.
 - Live match pages on all three surfaces show the animated ball card (every new ball, in order, with the score after it) and, once a match scored ball by ball is finished, the Highlights tab (Dec 28 2026, README "Live ball cards and highlights"). The phone apps show the website's live page, so they get it with no app change.
+- Live match pages on all three surfaces show the animated 2D ground (each ball played, worm chart) and finished matches the animated highlights reel; the Score page's optional "Where did it go?" tap works the same everywhere (Dec 31 2026, README "Animated ground").
 - A match whose scorecard was uploaded can't be scored or edited ball by ball on any surface - the server refuses it (Dec 28 2026, README "Uploaded matches: no ball-by-ball editing").
 - Leagues (rules set by the league admin, squads, playoffs, stats and awards, clubs asking to join, entry fee records) work the same on all three surfaces; the phone apps show the website's Leagues page (Dec 29 2026, README "League registration and fees").
+- A club can have several named teams in one league, and league matches show like any other match on Home, Matches, Live and the Score page on all three surfaces (Dec 31 2026, README "League teams: several teams of one club").
 - On phone screens (website and apps) an ad shows only its image, which links to the advertiser's website; the Visit website button shows on laptop only (Dec 28 2026).
 - Club-scoped data, scoring, archives, player profiles, availability, chat, and admin controls must stay consistent across all surfaces.
 - The signed-in Clubs page shows only the player's seasons with recorded stats; with none, it hides the year table and shows "No season statistics yet" (Dec 30 2026). The phone apps use this same web page.

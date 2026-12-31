@@ -18,6 +18,13 @@
  * optional sound (off until tapped). A finished match has a Highlights tab: wickets, sixes, fours, fifties /
  * hundreds and the winning moment with the score at each, filters, and "Copy for WhatsApp".
  * README "Live ball cards and highlights".
+ * Dec 29 2026 (Amit: "AI-Powered Live Match Visualization ... an animated cricket ground showing the delivery, batter's
+ * shot, ball trajectory, fielders, runs, boundaries and wickets"; Dhruvika chose a 2D ground, an optional tap for
+ * scorers and an animated highlights reel): the Live tab shows the animated ground (cc_ground.js) beside the ball
+ * card - each new ball is bowled, hit to where the scorer marked it (or a likely spot, said on the page), fielders
+ * chase, batters run, fours / sixes light the rope and wickets break the stumps - plus a worm chart. A finished
+ * match's Highlights tab has "Play highlights": every highlight replayed on the ground, one after another.
+ * README "Animated ground".
  */
 (() => {
   const root = document.getElementById("pmApp");
@@ -483,7 +490,7 @@
     if (!current) return '<p class="pm-empty">No balls bowled yet. The score shows here as soon as scoring starts.</p>';
     const parts = [];
     const showNow = isLive && !f.done;
-    if (f.balls.length) parts.push(ballCardHtml(match));
+    if (f.balls.length) parts.push(`<div class="pm-stage">${groundSlot("live")}${ballCardHtml(match)}</div>`);
     if (f.balls.length) parts.push(`<div class="pm-strip" data-recent>${overStrip(f)}</div>`);
     const wp = winProbability(match, state);
     if (wp) {
@@ -532,6 +539,7 @@
     } else {
       parts.push(renderKeyPlayers(match, state));
     }
+    parts.push(wormHtml(match, state));
     const latest = f.balls.slice(-6).reverse();
     if (latest.length) {
       parts.push(`<div class="pm-subhead"><h2>Commentary</h2><button type="button" class="pm-link" data-tab="commentary">Full commentary ›</button></div>
@@ -802,7 +810,15 @@
     cardEntry = next;
     paintCard();
     beep(ballClass(next.ball));
-    if (cardQueue.length) cardTimer = setTimeout(playNextCard, reducedMotion() ? 600 : CARD_MS);
+    let wait = reducedMotion() ? 600 : CARD_MS;
+    if (groundOnLive()) {
+      // Dec 29 2026: the ground plays the same ball; the next one waits until it has finished
+      const ms = ground.play(next.ball, ballCardFor(next)?.big || "");
+      groundBusyUntil = Date.now() + ms;
+      setGroundNote(next.ball);
+      wait = Math.max(wait, ms + 200);
+    }
+    if (cardQueue.length) cardTimer = setTimeout(playNextCard, wait);
   }
 
   // New balls since the last refresh go into the queue and play one after another (the most recent 8 at most).
@@ -834,6 +850,179 @@
     return true;
   }
 
+  // ---------- Dec 29 2026: animated ground (cc_ground.js), worm chart, highlights reel ----------
+  let ground = null;
+  let groundBusyUntil = 0;
+  const groundOk = () => Boolean(window.ccGround);
+  function groundSlot(mode) {
+    if (!groundOk()) return "";
+    if (mode === "reel") {
+      return `<div class="pm-ground pm-reel" data-ground-slot="reel">
+          <div class="pm-ground-head"><span>🎬 Animated highlights</span>
+            <button type="button" class="pm-ground-btn" data-reel aria-pressed="${reel.playing}">${reel.playing ? "⏹ Stop" : reel.index > 0 ? "▶ Play again" : "▶ Play highlights"}</button></div>
+          <div data-ground-mount></div>
+          <p class="pm-reel-caption" data-reel-caption role="status" aria-live="polite">${reel.caption || "Tap Play to watch every highlight on the ground, one after another."}</p>
+        </div>`;
+    }
+    return `<div class="pm-ground" data-ground-slot="live">
+        <div class="pm-ground-head"><span>🏟️ Live ground</span></div>
+        <div data-ground-mount></div>
+        <p class="pm-ground-note" data-ground-note></p>
+      </div>`;
+  }
+  function groundNote(ball) {
+    if (!ball || !groundOk()) return "";
+    const spot = window.ccGround.spotFor(ball);
+    if (!spot) return "";
+    return spot.marked ? "📍 Where the ball went: marked by the scorer" : "Where the ball went wasn't marked, so the direction shown is a guess";
+  }
+  function setGroundNote(ball) {
+    const note = root && root.querySelector("[data-ground-note]");
+    if (note) note.textContent = groundNote(ball);
+  }
+  // after every redraw: put the (one, kept) ground back in its place, without stopping a ball that is playing
+  function mountGround() {
+    const mount = root && root.querySelector("[data-ground-mount]");
+    if (!mount || !groundOk()) return;
+    if (!ground) ground = window.ccGround.create();
+    mount.appendChild(ground.el);
+    const slot = mount.closest("[data-ground-slot]")?.dataset.groundSlot;
+    if (slot === "live") {
+      if (Date.now() >= groundBusyUntil && cardEntry) ground.show(cardEntry.ball, ballCardFor(cardEntry)?.big || "");
+      setGroundNote(cardEntry && cardEntry.ball);
+    } else if (slot === "reel" && !reel.playing && Date.now() >= groundBusyUntil) {
+      ground.clear();
+    }
+  }
+  function groundOnLive() {
+    return Boolean(ground && root && root.contains(ground.el) && ground.el.closest('[data-ground-slot="live"]'));
+  }
+
+  // Worm: runs after every over for each innings, wickets as dots (like the big score apps).
+  function wormHtml(match, state) {
+    const list = state.played;
+    if (!list.length || !list.some((inn) => (inn.balls || []).filter(isLegal).length >= 6)) return "";
+    const W = 320;
+    const H = 170;
+    const L = 30;
+    const B = 22;
+    const T = 8;
+    const Rp = 8;
+    const series = list.map((inn) => {
+      const pts = [{ o: 0, r: 0 }];
+      const wk = [];
+      let runs = 0;
+      let legal = 0;
+      (inn.balls || []).forEach((b) => {
+        runs += ballRuns(b);
+        if (isLegal(b)) legal += 1;
+        if (b.wicket && String(b.wicket_type || "").toLowerCase() !== "retired_out") wk.push({ o: legal / 6, r: runs });
+        if (isLegal(b) && legal % 6 === 0) pts.push({ o: legal / 6, r: runs });
+      });
+      if (legal % 6) pts.push({ o: legal / 6, r: runs });
+      return { team: inn.batting_team, pts, wk, limit: Number(inn.overs_limit || 20) };
+    });
+    const maxO = Math.max(1, ...series.map((x) => Math.max(x.limit, x.pts[x.pts.length - 1].o)));
+    const top = Math.max(10, ...series.map((x) => x.pts[x.pts.length - 1].r));
+    const step = top > 200 ? 50 : top > 80 ? 25 : top > 40 ? 10 : 5;
+    const maxR = Math.ceil(top / step) * step;
+    const X = (o) => L + (o / maxO) * (W - L - Rp);
+    const Y = (r) => T + (1 - r / maxR) * (H - T - B);
+    const colors = ["#2563eb", "#f97316"];
+    const grid = [];
+    for (let r = 0; r <= maxR; r += step) grid.push(`<line x1="${L}" x2="${W - Rp}" y1="${Y(r).toFixed(1)}" y2="${Y(r).toFixed(1)}" stroke="#e2e8f0" /><text x="${L - 5}" y="${(Y(r) + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#64748b">${r}</text>`);
+    const oStep = maxO > 30 ? 10 : maxO > 10 ? 5 : maxO > 5 ? 2 : 1;
+    for (let o = 0; o <= maxO; o += oStep) grid.push(`<text x="${X(o).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="#64748b">${o}</text>`);
+    const lines = series
+      .map((x, i) => {
+        const c = colors[i % 2];
+        const path = x.pts.map((p, j) => `${j ? "L" : "M"}${X(p.o).toFixed(1)} ${Y(p.r).toFixed(1)}`).join(" ");
+        const dots = x.wk.map((p) => `<circle cx="${X(p.o).toFixed(1)}" cy="${Y(p.r).toFixed(1)}" r="3.4" fill="#fff" stroke="${c}" stroke-width="2"><title>Wicket at ${p.r} runs</title></circle>`).join("");
+        return `<path d="${path}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />${dots}`;
+      })
+      .join("");
+    const key = series.map((x, i) => `<span><i style="background:${colors[i % 2]}"></i>${esc(x.team)} ${x.pts[x.pts.length - 1].r}</span>`).join("");
+    return `<div class="pm-worm" data-worm><h2>Worm <small class="pm-muted">runs by over · ○ wicket</small></h2>
+        <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Worm chart: runs after each over">${grid.join("")}${lines}</svg>
+        <p class="pm-worm-key">${key}</p></div>`;
+  }
+
+  // Highlights reel: the (filtered) highlights replayed on the ground one after another.
+  const reel = { playing: false, index: 0, timer: null, caption: "", list: [] };
+  const plainText = (html) => String(html).replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  function reelWord(it) {
+    if (it.type === "wicket") return "OUT!";
+    if (it.type === "six") return "SIX!";
+    if (it.type === "four") return "FOUR!";
+    if (it.icon === "🏆") return "WINNING BALL";
+    const m = String(it.text).match(/<b>([^<]+)<\/b>/);
+    return m ? plainText(m[1]).slice(0, 16) : "HIGHLIGHT";
+  }
+  function reelList() {
+    const all = matchHighlights(lastData, matchState(lastData)).filter((it) => highlightFilter === "all" || it.type === highlightFilter);
+    const out = [];
+    all.forEach((it) => {
+      const last = out[out.length - 1];
+      if (last && last.b === it.b) {
+        last.texts.push(it.text);
+        if (it.type === "wicket" || (it.type === "milestone" && last.type !== "wicket")) last.word = reelWord(it);
+      } else out.push({ b: it.b, team: it.team, ball: it.ball, at: it.at, texts: [it.text], type: it.type, word: reelWord(it) });
+    });
+    return out;
+  }
+  function paintReel() {
+    const cap = root && root.querySelector("[data-reel-caption]");
+    if (cap) cap.innerHTML = reel.caption;
+    const btn = root && root.querySelector("[data-reel]");
+    if (btn) {
+      btn.textContent = reel.playing ? "⏹ Stop" : reel.index > 0 ? "▶ Play again" : "▶ Play highlights";
+      btn.setAttribute("aria-pressed", String(reel.playing));
+    }
+  }
+  function reelStep() {
+    reel.timer = null;
+    if (!reel.playing) return;
+    const it = reel.list[reel.index];
+    if (!it || !ground || !root.contains(ground.el)) {
+      reel.playing = false;
+      reel.caption = it ? reel.caption : `That's all ${reel.list.length} highlight${reel.list.length === 1 ? "" : "s"}. ${esc(lastData?.result || "")}`;
+      paintReel();
+      return;
+    }
+    const ms = ground.play(it.b, it.word);
+    groundBusyUntil = Date.now() + ms;
+    reel.caption = `${it.texts.join(" · ")}<small>${esc(it.team)} · ball ${esc(it.ball)} · ${esc(it.at)} · ${reel.index + 1} of ${reel.list.length}${window.ccGround.spotFor(it.b) && !window.ccGround.spotFor(it.b).marked ? " · direction is a guess" : ""}</small>`;
+    paintReel();
+    reel.index += 1;
+    reel.timer = setTimeout(reelStep, Math.max(1800, ms + 500));
+  }
+  function toggleReel() {
+    if (reel.playing) {
+      reel.playing = false;
+      clearTimeout(reel.timer);
+      reel.timer = null;
+      reel.caption = "Stopped. Tap Play to watch again from the start.";
+      reel.index = 1;
+      groundBusyUntil = 0;
+      paintReel();
+      return;
+    }
+    reel.list = reelList();
+    if (!reel.list.length) return;
+    reel.playing = true;
+    reel.index = 0;
+    const box = root.querySelector(".pm-reel");
+    if (box && box.getBoundingClientRect().bottom > window.innerHeight) box.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+    reelStep();
+  }
+  function stopReel() {
+    clearTimeout(reel.timer);
+    reel.timer = null;
+    reel.playing = false;
+    reel.index = 0;
+    reel.caption = "";
+  }
+
   // ---------- Dec 28 2026: Highlights tab (finished matches) ----------
   let highlightFilter = "all";
   function matchHighlights(match, state) {
@@ -847,7 +1036,7 @@
       balls.forEach((b, index) => {
         const sc = scores.get(b);
         const at = `${sc.runs}/${sc.wickets} (${overs(sc.legal)} ov)`;
-        const base = { inn, ball: ballNo(b), at, team: inn.batting_team };
+        const base = { inn, b, ball: ballNo(b), at, team: inn.batting_team };
         const kind = ballClass(b);
         const fromBat = !["bye", "leg_bye"].includes(b.extras_type);
         const retired = ["retired_out", "retired_hurt"].includes(String(b.wicket_type || "").toLowerCase());
@@ -922,8 +1111,10 @@
     });
     return `<div class="pm-hl-head"><h2>Match highlights</h2><button type="button" class="pm-link" data-hl-copy>📋 Copy for WhatsApp</button></div>
       <div class="pm-hl-chips" role="group" aria-label="Show">${chips}</div>
+      ${groundSlot("reel")}
       <ol class="pm-hl-list">${rows.join("")}</ol>
-      <p class="pm-hl-status" data-hl-status role="status"></p>`;
+      <p class="pm-hl-status" data-hl-status role="status"></p>
+      ${wormHtml(match, state)}`;
   }
 
   // ---------- page ----------
@@ -948,6 +1139,8 @@
       <p class="pm-foot">${state.isLive ? "Updates by itself every 10 seconds." : ""}</p>`;
     const stamp = document.getElementById("pmUpdated");
     if (stamp) stamp.textContent = updated;
+    if (activeTab !== "highlights" && reel.playing) stopReel();
+    mountGround();
   }
 
   root?.addEventListener("click", async (event) => {
@@ -964,8 +1157,14 @@
       button.setAttribute("aria-pressed", String(soundOn()));
       return;
     }
+    if (event.target.closest("[data-reel]")) {
+      toggleReel();
+      return;
+    }
     const filter = event.target.closest("[data-hl-filter]");
     if (filter) {
+      stopReel();
+      groundBusyUntil = 0;
       highlightFilter = filter.dataset.hlFilter;
       render(lastData);
       return;

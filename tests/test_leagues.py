@@ -149,3 +149,19 @@ def test_playoff_match_not_in_table(monkeypatch):
     rows = table(data)
     assert rows[C]["won"] == 0 and rows[A]["lost"] == 1
     assert next(match for match in data["matches"] if match["ref"] == "a:4")["stage"] == "final"
+
+
+def test_checklist_steps_have_keys_and_plain_wording():
+    """Dec 29 2026 (Dhruvika's screenshot: "Every squad has 11-11 players"): one number when min = max, counts as
+    "N of M", and every item has a key for the step-by-step setup guide. README "League registration and fees"."""
+    league = {"groups": [{"club_ids": ["club-a", "club-b"]}]}
+    settings = {"squad_min": 11, "squad_max": 11, "entry_fee": 150, "fee_required_before_start": True}
+    context = {"settings": settings, "fees": {"club-a": {"paid": True}}, "join_requests": [{"status": "pending"}]}
+    squads = {"club-a": [{"role": "captain"}] * 11}
+    items = {item["key"]: item for item in m._league_checklist(league, context, squads)}
+    assert set(items) == {"rules", "teams", "squads", "captains", "fees", "requests"}
+    assert items["squads"]["text"] == "Every squad has 11 players (1 of 2 team(s) not yet)"
+    assert items["fees"]["text"] == "Every team has paid the entry fee (1 of 2 paid)" and not items["fees"]["ok"]
+    assert items["requests"]["text"] == "Answer the requests to join (1 waiting)"
+    settings["squad_min"] = 2
+    assert m._league_checklist(league, context, squads)[2]["text"].startswith("Every squad has 2 to 11 players")

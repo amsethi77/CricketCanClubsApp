@@ -50,6 +50,14 @@
       .leagues-page .league-list { list-style: none; padding: 0; margin: 6px 0; }
       .leagues-page .league-list li { padding: 4px 0; border-bottom: 1px solid rgba(15, 23, 42, 0.06); }
       .leagues-page .league-checklist ul { list-style: none; padding: 0; }
+      /* Dec 29 2026: step-by-step setup guide and the club registration section */
+      .leagues-page .league-steps { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 8px; }
+      .leagues-page .league-steps li { display: flex; gap: 10px; align-items: flex-start; }
+      .leagues-page .league-steps li small { color: #475569; font-size: 0.85rem; }
+      .leagues-page .league-step-no { flex: 0 0 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 0.8rem; background: #e2e8f0; color: #0f172a; }
+      .leagues-page .league-steps li.ok .league-step-no { background: #16a34a; color: #fff; }
+      .leagues-page .league-steps li.ok b { color: #166534; }
+      .leagues-page .league-focus { outline: 3px solid #f59e0b; outline-offset: 2px; }
       .leagues-page li.ok { color: #136c34; }
       .leagues-page li.todo { color: #8a5200; }
       .leagues-page .league-role { display: inline-block; font-size: 0.68rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.07); }
@@ -127,6 +135,6 @@
     </main>
     <script src="/assets/public_header.js?v=20261204playerprofile"></script>
     <script src="/assets/share.js?v=20261129a"></script>
-    <script src="/assets/leagues.js?v=20261229join"></script>
+    <script src="/assets/leagues.js?v=20261231teams"></script>
   </body>
 </html>

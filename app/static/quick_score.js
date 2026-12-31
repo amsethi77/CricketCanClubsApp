@@ -84,6 +84,15 @@
   let lastResult = null; // match result at the last load ("TBD" while playing)
   let secondChosen = false; // "Start 2nd innings" tapped at the innings break
   let selectedEditInningsNumber = 0;
+  // Dec 29 2026 (README "Animated ground"): optional spot the next ball went to, tapped on the small field.
+  let pendingShot = null;
+  let shotOpen = (() => {
+    try {
+      return localStorage.getItem("qsShotOpen") === "on";
+    } catch (e) {
+      return false;
+    }
+  })();
 
   const esc = (v) =>
     String(v ?? "")
@@ -476,6 +485,28 @@
     });
   }
 
+  // Optional: where the ball went (one tap on the field before the run). The live page animates the ball there.
+  function shotBox() {
+    if (!window.ccGround) return "";
+    return `<section class="qs-shot" data-shot-box aria-label="Where did the ball go (optional)">
+        <div class="qs-shot-row"><p>📍 Where did it go? <small class="qs-muted">optional</small></p>
+          <button type="button" class="qs-btn ghost" data-act="shot-toggle" aria-expanded="${shotOpen}">${shotOpen ? "Hide field" : "Mark on field"}</button></div>
+        ${
+          shotOpen
+            ? `<div class="qs-shot-field" data-shot-field>${window.ccGround.pickerSvg(pendingShot)}
+                <p>${pendingShot ? 'Marked ✓ Now tap the runs (or W, Nb, Bye). <button type="button" class="qs-more" data-act="shot-clear">Clear</button>' : "Tap where the ball went, then tap the runs. Skip it whenever you like - the ball still saves."}</p></div>`
+            : ""
+        }
+      </section>`;
+  }
+  function paintShotBox() {
+    const box = app.querySelector("[data-shot-box]");
+    if (!box) return;
+    const fresh = document.createElement("div");
+    fresh.innerHTML = shotBox();
+    if (fresh.firstElementChild) box.replaceWith(fresh.firstElementChild);
+  }
+
   function renderScoring(inn) {
     const m = data.match;
     const sum = inn.summary || {};
@@ -509,7 +540,7 @@
     const canContinue = !inningsOver(inn);
     const secondInnings = innings().find((item) => Number(item.inning_number) === 2);
     const canStartSecond = inn.inning_number === 1 && secondInnings && !(secondInnings.balls || []).length && secondInnings.status !== "Completed";
-    const scoringControls = () => `<section class="qs-pad" aria-label="Score this ball">
+    const scoringControls = () => `${shotBox()}<section class="qs-pad" aria-label="Score this ball">
         ${["0", "1", "2", "3", "4", "6"].map((r) => `<button class="qs-key run${r === "4" ? " four" : r === "6" ? " six" : ""}" data-run="${r}">${r}</button>`).join("")}
         <button class="qs-key extra" data-extra="wide">Wd</button>
         <button class="qs-key extra" data-extra="no_ball">Nb</button>
@@ -1312,11 +1343,22 @@
   });
 
   function record(ball) {
+    if (pendingShot && (ball.shot_x === undefined || ball.shot_x === null)) {
+      ball = { ...ball, shot_x: pendingShot.x, shot_y: pendingShot.y };
+    }
+    if (ball.extras_type === "wide") ball = { ...ball, shot_x: null, shot_y: null };
+    const usedShot = () => {
+      // the mark goes with this ball only once the ball is taken (a refused tap keeps it for the retry)
+      if (!pendingShot) return;
+      pendingShot = null;
+      paintShotBox();
+    };
     if (busy) {
       // Undo or a fix is still saving: a ball now would be saved before it and the undo could remove the wrong ball
       // (Oct 31 test: an undone 6 came back). Dec 6 2026 (Amit: "one dot ball was silently lost"): the tap is no
       // longer refused - it is held and added the moment the undo / fix has saved.
       held.push(ball);
+      usedShot();
       toast("Got it - it's added as soon as the last change has saved.");
       return true;
     }
@@ -1360,6 +1402,8 @@
       commentary: ball.commentary || "",
       client_id: newClientId(),
       new_batter: ball.new_batter || "",
+      shot_x: ball.shot_x ?? null,
+      shot_y: ball.shot_y ?? null,
     };
     // Strike rotation, worked out straight away
     let { striker, nonStriker, bowler } = p;
@@ -1373,6 +1417,7 @@
     saveLocal(inn.inning_number, { ...loadLocal(inn.inning_number), striker, nonStriker, bowler, setup: true });
     if (isLegal) pendingLegal += 1;
     queue.push({ payload, legal: isLegal });
+    usedShot();
     storeQueue();
     const row = (inn.summary?.batting || []).find((b) => b.player_name === payload.striker) || {};
     const runsBefore = Number(row.runs || 0);
@@ -2079,7 +2124,14 @@
        <div class="qs-fix-more">
          ${b.wicket || (!isLast && !editMode) ? "" : '<button type="button" class="qs-btn ghost" data-fix-wicket>It was a wicket</button>'}
          ${isLast || editMode ? '<button type="button" class="qs-btn ghost" data-fix-delete>Delete this ball</button>' : ""}
-       </div>`,
+       </div>
+       ${
+         window.ccGround && b.extras_type !== "wide"
+           ? `<p class="qs-step">Where did it go? <small class="qs-muted">optional</small></p>
+              <div class="qs-shot-field" data-fix-shot>${window.ccGround.pickerSvg(window.ccGround.hasMark(b) ? { x: b.shot_x, y: b.shot_y } : null)}
+                <p>${window.ccGround.hasMark(b) ? 'Tap the field to move the mark. <button type="button" class="qs-more" data-fix-shot-clear>Remove mark</button>' : "Tap where the ball went to mark it."}</p></div>`
+           : ""
+       }`,
       async (target, close) => {
         if (target.closest("[data-fix-delete]")) {
           close();
@@ -2091,6 +2143,10 @@
           await undo();
           return askWicket();
         }
+        if (target.closest("[data-fix-shot-clear]")) {
+          close();
+          return saveSpot(inn, b, null);
+        }
         const chip = target.closest("[data-fixto]");
         if (!chip) return;
         close();
@@ -2098,6 +2154,51 @@
         await saveFix(inn, b, result, isLast);
       }
     );
+    const picker = modalBody.querySelector("[data-fix-shot] svg");
+    if (picker) {
+      picker.addEventListener("click", (event) => {
+        const spot = window.ccGround.pointFromEvent(picker, event);
+        modal.querySelector("[data-modal-cancel]")?.click();
+        saveSpot(inn, b, spot);
+      });
+    }
+  }
+
+  // Dec 29 2026: mark / move / remove where a saved ball went - everything else about the ball stays the same.
+  async function saveSpot(inn, b, spot) {
+    if (busy) return;
+    busy = true;
+    try {
+      await api("POST", URLS.ball(), {
+        id: b.id,
+        innings_number: inn.inning_number,
+        over_number: b.over_number,
+        ball_number: b.ball_number,
+        striker: b.striker,
+        non_striker: b.non_striker,
+        bowler: b.bowler,
+        runs_bat: b.runs_bat || 0,
+        extras_type: b.extras_type || "none",
+        extras_runs: b.extras_runs || 0,
+        wicket: Boolean(b.wicket),
+        wicket_type: b.wicket_type || "",
+        wicket_player: b.wicket_player || "",
+        new_batter: b.new_batter || "",
+        fielder: b.fielder || "",
+        commentary: b.commentary || "",
+        shot_x: spot ? spot.x : null,
+        shot_y: spot ? spot.y : null,
+        shot_clear: !spot,
+      });
+      await load();
+      render();
+      toast(spot ? "Marked where it went ✓" : "Mark removed ✓");
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      busy = false;
+      releaseHeld();
+    }
   }
 
   async function saveFix(inn, b, result, isLast) {
@@ -2270,6 +2371,12 @@
       render();
       return;
     }
+    const shotSvg = event.target.closest("[data-shot-field] svg");
+    if (shotSvg) {
+      pendingShot = window.ccGround.pointFromEvent(shotSvg, event);
+      paintShotBox();
+      return;
+    }
     const runKey = event.target.closest("[data-run]");
     if (runKey) return record({ runs_bat: Number(runKey.dataset.run) });
     const extraKey = event.target.closest("[data-extra]");
@@ -2278,6 +2385,20 @@
     if (fixKey) return askFix(fixKey.dataset.fix);
     const act = event.target.closest("[data-act]")?.dataset.act;
     if (!act) return;
+    if (act === "shot-toggle") {
+      shotOpen = !shotOpen;
+      if (!shotOpen) pendingShot = null;
+      try {
+        localStorage.setItem("qsShotOpen", shotOpen ? "on" : "off");
+      } catch (e) {
+        /* private mode */
+      }
+      return paintShotBox();
+    }
+    if (act === "shot-clear") {
+      pendingShot = null;
+      return paintShotBox();
+    }
     if (act === "delete-match") return deleteCurrentMatch();
     if (act === "edit-match") return openEditMatch();
     if (act === "wicket") return askWicket();

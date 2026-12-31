@@ -34,7 +34,7 @@ https://cricketcanclubs-web.azurewebsites.net/docs), and **/openapi.json** for c
    current club.
 4. Bodies are JSON (`Content-Type: application/json`); photo uploads are `multipart/form-data` (field `file`).
 5. Errors: HTTP 4xx with `{"detail": "a message you can show to the person"}`.
-6. Rankings qualification: `GET /api/rankings` returns `minimum_matches` (currently `3`) with the batting and bowling leaders. Only players who meet the threshold are ranked; a signed-in player's own row is returned separately if they have not qualified yet. Each leader row also includes `trend`, the player's runs or wickets for up to the last five seasons, for sparklines.
+6. Rankings qualification and seasons: `GET /api/rankings?year=2026` returns player, captain and club rankings for that season, along with `season_years` for the selector. If `year` is omitted, the current calendar year is selected. `minimum_matches` is currently `3`; only players who meet the threshold are ranked, and a signed-in player's own row is returned separately if they have not qualified yet. Player rows include `trend`, the player's runs or wickets for up to the last five seasons, for sparklines.
 7. Club form: each `club_leaders` row from `GET /api/public/signin-stats` includes the last five decided match results, newest first, as `recent_form` values (`W` / `L`).
 
 Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club admin of that club or the superadmin.
@@ -49,7 +49,7 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | Upload a scorecard photo | `POST /api/scorecards/upload` (answers at once, read in the background), then poll `GET /api/scorecards/{id}/processing`, `GET /api/scorecards/{id}/preview` |
 | Fix a read card / confirm names | `POST /api/scorecards/{id}/...` (edit, publish, name-identity, people) - see "Scorecards" below |
 | Live scoring | `GET /api/public/match/{id}`, `POST /api/matches/{id}/...` (balls, line-ups, man of the match) |
-| Stats | `GET /api/rankings`, `GET /api/stats/captains?year=` |
+| Stats | `GET /api/rankings?year=2026`, `GET /api/stats/captains?year=` |
 | Admin: clubs, people & roles | `GET /api/admin/club-management`, `GET /api/admin/clubs/{club_id}/people`, `POST .../people/{user_id}/club-role`, `POST .../people/members/{member_id}/playing-role` |
 | Admin: duplicates | `GET /api/admin/name-matches`, `POST /api/admin/name-matches/reject`, member merges |
 
