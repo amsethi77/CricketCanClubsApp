@@ -766,7 +766,7 @@
   let cardTimer = null;
   const cardSeen = new Set();
   let cardFirst = true;
-  const liveVoice = { enabled: false, queue: [], speaking: false, utteranceId: 0, fallbackTimer: null, error: "", announcedInning: null };
+  const liveVoice = { enabled: false, queue: [], speaking: false, utteranceId: 0, fallbackTimer: null, error: "", voiceLabel: "", announcedInning: null };
   const CARD_MS = 1600;
   const NARRATION_POLL_MS = 3000;
   const reducedMotion = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -931,7 +931,7 @@
             </div></div>
           <div data-ground-mount></div>
           <p class="pm-field-map-note" data-field-map-note hidden>Illustrative right-handed field setting; the scorebook does not record exact player positions.</p>
-          <p class="pm-reel-caption" data-reel-caption role="status" aria-live="polite">${reel.caption || (reel.voiceAvailable ? "Tap Play to watch the highlights with narration; use Narration to turn it off." : "Tap Play to watch the highlights unfold.")}</p>
+          <p class="pm-reel-caption" data-reel-caption role="status" aria-live="polite">${reel.caption || (reel.voiceAvailable ? "Tap Play to watch the highlights with narration; use Narration to turn it off." : "Tap Play to watch the highlights unfold.")}${reel.voiceLabel ? `<small>Voice: ${esc(reel.voiceLabel)}</small>` : ""}</p>
         </div>`;
     }
     return `<div class="pm-ground" data-ground-slot="live">
@@ -1044,6 +1044,7 @@
     voiceFallbackTimer: null,
     caption: "",
     voiceError: "",
+    voiceLabel: "",
     list: [],
     current: null,
     runId: 0,
@@ -1103,18 +1104,40 @@
   function isUSEnglishVoice(voice) {
     return /^en[-_]US$/i.test(String(voice && voice.lang || ""));
   }
+  function isIOSBrowser() {
+    return /iPhone|iPad|iPod/i.test(String(navigator.userAgent || ""));
+  }
+  function voiceNameTokens(voice) {
+    return `${voice && voice.name || ""} ${voice && voice.voiceURI || ""}`.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  }
+  function findNamedEnglishVoice(voices, names) {
+    for (const name of names) {
+      const voice = voices.find((candidate) => voiceNameTokens(candidate).includes(name));
+      if (voice) return voice;
+    }
+    return null;
+  }
+  function noMatchVoiceMessage() {
+    return isIOSBrowser()
+      ? "No named, gender-matched English voice is available in Safari. Add an English voice in Settings > Accessibility > Spoken Content > Voices, then reload."
+      : "No named, gender-matched English voice is available on this device. Enable a named English voice in the device speech settings, then retry.";
+  }
   function matchReelVoice() {
     if (!window.speechSynthesis) return null;
     const voices = window.speechSynthesis.getVoices();
     const english = voices.filter(isEnglishVoice);
     const usEnglish = english.filter(isUSEnglishVoice);
+    const voiceNames = replayVoiceGender() === "female"
+      ? ["samantha", "ava", "allison", "susan", "victoria", "zira", "aria", "jenny", "hazel", "karen", "emma", "olivia", "tessa", "moira", "fiona", "female"]
+      : ["alex", "aaron", "fred", "tom", "david", "mark", "james", "guy", "matthew", "ryan", "thomas", "george", "daniel", "richard", "oliver", "jason", "gordon", "male"];
+    const namedVoice = findNamedEnglishVoice(usEnglish, voiceNames) || findNamedEnglishVoice(english, voiceNames);
+    if (namedVoice || isIOSBrowser()) return namedVoice;
     const voiceHints = replayVoiceGender() === "female"
-      ? /\b(female|zira|samantha|victoria|karen|susan|hazel|aria|jenny|eva|sara|julia|emma|olivia|tessa|moira|fiona)\b/i
-      : /\b(male|david|daniel|james|alex|guy|fred|mark|george|richard|ryan|matthew|thomas|oliver|aaron|jason|lee|gordon|rishi)\b/i;
+      ? /\b(female|zira|samantha|victoria|karen|susan|hazel|aria|jenny|sara|julia|emma|olivia|tessa|moira|fiona)\b/i
+      : /\b(male|david|daniel|james|alex|guy|fred|mark|george|richard|ryan|matthew|thomas|oliver|aaron|jason|gordon)\b/i;
     return usEnglish.find((voice) => voiceHints.test(`${voice.name} ${voice.voiceURI}`))
       || english.find((voice) => voiceHints.test(`${voice.name} ${voice.voiceURI}`))
-      || usEnglish[0]
-      || english[0]
+      || (!isIOSBrowser() && (usEnglish[0] || english[0]))
       || null;
   }
   function waitForMatchReelVoice() {
@@ -1143,7 +1166,7 @@
     const label = !supported ? "Narration unavailable" : liveVoice.enabled ? "🔊 Live commentary on" : liveVoice.error ? "🔈 Retry live commentary" : "🔈 Enable live commentary";
     return `<div class="pm-live-voice">
       <button type="button" class="pm-live-voice-btn" data-live-voice aria-pressed="${liveVoice.enabled}" ${supported ? "" : "disabled"}>${label}</button>
-      <span>${liveVoice.error || "Speak new deliveries as they arrive. Earlier balls won't be replayed."}</span>
+      <span>${esc(liveVoice.error || (liveVoice.voiceLabel ? `Voice: ${liveVoice.voiceLabel}` : "Speak new deliveries as they arrive. Earlier balls won't be replayed."))}</span>
       <label class="pm-live-effect-setting">Effects volume
         <input type="range" data-stadium-volume min="0" max="100" step="5" value="${Math.round(stadiumVolume() * 100)}" aria-label="Stadium effects volume" />
       </label>
@@ -1162,7 +1185,7 @@
       button.setAttribute("aria-pressed", String(liveVoice.enabled));
     }
     const hint = root && root.querySelector(".pm-live-voice span");
-    if (hint) hint.textContent = liveVoice.error || "Speak new deliveries as they arrive. Earlier balls won't be replayed.";
+    if (hint) hint.textContent = liveVoice.error || (liveVoice.voiceLabel ? `Voice: ${liveVoice.voiceLabel}` : "Speak new deliveries as they arrive. Earlier balls won't be replayed.");
     const footer = root && root.querySelector(".pm-foot");
     if (footer) footer.textContent = liveVoice.enabled ? "Live commentary checks for new deliveries every 3 seconds." : lastData && matchState(lastData).isLive ? "Updates by itself every 10 seconds." : "";
     const volume = root && root.querySelector("[data-stadium-volume]");
@@ -1261,9 +1284,11 @@
     }
     if (id !== liveVoice.utteranceId || !liveVoice.enabled) return;
     if (!voice || !isEnglishVoice(voice)) {
-      failLiveUtterance(id, "English voice unavailable", "No English voice is available on this device. Enable an English voice in the device settings, then try again.");
+      failLiveUtterance(id, "Suitable English voice unavailable", noMatchVoiceMessage());
       return;
     }
+    liveVoice.voiceLabel = `${voice.name} (${voice.lang})`;
+    paintLiveVoiceControl();
     const utterance = new window.SpeechSynthesisUtterance(text);
     utterance.rate = 1;
     utterance.voice = voice;
@@ -1430,13 +1455,14 @@
     waitForMatchReelVoice().then((voice) => {
       if (voiceId !== reel.voiceId) return;
       if (!voice || !isEnglishVoice(voice)) {
-        fail("English voice unavailable", "No English voice is available on this device. Enable an English voice in the device settings, then try again.");
+        fail("Suitable English voice unavailable", noMatchVoiceMessage());
         return;
       }
       const utterance = new window.SpeechSynthesisUtterance(text);
       utterance.rate = 1;
       utterance.voice = voice;
       utterance.lang = voice.lang;
+      reel.voiceLabel = `${voice.name} (${voice.lang})`;
       reel.voiceError = "";
       paintReel();
       utterance.onend = finish;
@@ -1487,7 +1513,7 @@
   }
   function paintReel() {
     const cap = root && root.querySelector("[data-reel-caption]");
-    if (cap) cap.innerHTML = `${reel.caption}${reel.voiceError ? `<small class="pm-reel-voice-error">${esc(reel.voiceError)}</small>` : ""}`;
+    if (cap) cap.innerHTML = `${reel.caption}${reel.voiceError ? `<small class="pm-reel-voice-error">${esc(reel.voiceError)}</small>` : reel.voiceLabel ? `<small>Voice: ${esc(reel.voiceLabel)}</small>` : ""}`;
     const btn = root && root.querySelector("[data-reel]");
     if (btn) {
       btn.textContent = reel.playing ? "⏹ Stop" : reel.index > 0 ? "▶ Play again" : "▶ Play highlights";
