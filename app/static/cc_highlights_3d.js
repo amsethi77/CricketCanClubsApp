@@ -11,16 +11,16 @@
   const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const playerKey = (name) => String(name || "").trim().toLowerCase();
   const dismissalKey = (value) => String(value || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-  const FIELD_POSITIONS = [
-    { x: 24, y: 30 },
-    { x: 18, y: 43 },
-    { x: 30, y: 57 },
-    { x: 38, y: 31 },
-    { x: 62, y: 31 },
-    { x: 70, y: 56 },
-    { x: 82, y: 43 },
-    { x: 76, y: 76 },
-    { x: 25, y: 76 },
+  const FIELD_POSITIONS = window.ccGround?.fieldPositions || [
+    { label: "Slip", replayX: 56, replayY: 75 },
+    { label: "Point", replayX: 76, replayY: 58 },
+    { label: "Cover", replayX: 76, replayY: 40 },
+    { label: "Mid-off", replayX: 65, replayY: 23 },
+    { label: "Mid-on", replayX: 35, replayY: 23 },
+    { label: "Midwicket", replayX: 24, replayY: 40 },
+    { label: "Square leg", replayX: 24, replayY: 58 },
+    { label: "Fine leg", replayX: 28, replayY: 78 },
+    { label: "Third man", replayX: 72, replayY: 78 },
   ];
 
   function initials(name) {
@@ -51,19 +51,22 @@
     el.className = "cc3d-replay";
     el.setAttribute("aria-label", "Stylized 3D cricket highlights replay");
     let animations = [];
+    let fieldMapVisible = false;
 
     function emptyScene() {
       el.innerHTML = `<div class="cc3d-scorebug"><span>3D HIGHLIGHTS</span><b>Ready to replay</b></div>
         <div class="cc3d-world">
           <div class="cc3d-stands"></div><div class="cc3d-field"><i></i><i></i></div>
+          <span class="cc3d-side-label cc3d-side-off">OFF SIDE</span><span class="cc3d-side-label cc3d-side-leg">LEG SIDE</span>
           <div class="cc3d-pitch"></div><div class="cc3d-crease cc3d-crease-top"></div><div class="cc3d-crease cc3d-crease-bottom"></div>
           <div class="cc3d-stumps cc3d-stumps-top"><i></i><i></i><i></i></div><div class="cc3d-stumps cc3d-stumps-bottom"><i></i><i></i><i></i></div>
           <div class="cc3d-empty-message">Watch the key moments unfold</div>
         </div>
         <div class="cc3d-scene-foot">Profile photos appear when available</div>`;
+      setFieldMapVisible(fieldMapVisible);
     }
 
-    function athlete(name, role, x, y, photo, color, involved = false, dismissed = false) {
+    function athlete(name, role, x, y, photo, color, involved = false, dismissed = false, position = "") {
       if (!name) return "";
       const image = photo
         ? `<img src="${esc(photo)}" alt="" loading="lazy" />`
@@ -76,7 +79,7 @@
           <span class="cc3d-torso"></span><span class="cc3d-arm cc3d-arm-left"></span><span class="cc3d-arm cc3d-arm-right"></span>
           <span class="cc3d-leg cc3d-leg-left"></span><span class="cc3d-leg cc3d-leg-right"></span>
           ${role === "batter" ? '<span class="cc3d-bat"></span>' : ""}
-        </span>${label}
+        </span>${position ? `<span class="cc3d-position-label">${esc(position)}</span>` : ""}${label}
       </div>`;
     }
 
@@ -140,7 +143,9 @@
       const fielders = FIELD_POSITIONS.map((position, index) => ({
         name: fieldingNames[index] || `Fielder ${index + 1}`,
         role: "fielder",
-        ...position,
+        x: switchedEnds ? 100 - position.replayX : position.replayX,
+        y: switchedEnds ? 100 - position.replayY : position.replayY,
+        position: position.label,
         color: "#1d4ed8",
       }));
       const strikerX = 40;
@@ -164,7 +169,7 @@
         const involved = (Boolean(fielderName) && playerKey(actor.name) === playerKey(fielderName)) ||
           (actor.role === "bowler" && caughtAndBowled) || (actor.role === "keeper" && dismissal === "stumped");
         const dismissed = actor.role === "batter" && playerKey(actor.name) === playerKey(dismissedName) && Boolean(dismissal);
-        return athlete(actor.name, actor.role, actor.x, actor.y, photos[team]?.[actor.name], actor.color, involved, dismissed);
+        return athlete(actor.name, actor.role, actor.x, actor.y, photos[team]?.[actor.name], actor.color, involved, dismissed, actor.position || "");
       }).join("");
       const score = String(item.at || "").replace(/\s+\([^)]*\)\s*$/, "");
       const over = item.ball ? `Ball ${item.ball}` : "";
@@ -180,6 +185,7 @@
       el.innerHTML = `<div class="cc3d-scorebug"><span>${esc(over)}</span><b>${esc(score)}</b></div>
         <div class="cc3d-world ${action}${switchedEnds ? " is-alternate-end" : ""}${dismissal ? ` is-${dismissal}` : ""}" data-ends-switched="${switchedEnds}">
           <div class="cc3d-stands"></div><div class="cc3d-field"><i></i><i></i></div>
+          <span class="cc3d-side-label cc3d-side-off">OFF SIDE</span><span class="cc3d-side-label cc3d-side-leg">LEG SIDE</span>
           <div class="cc3d-pitch"></div><div class="cc3d-crease cc3d-crease-top"></div><div class="cc3d-crease cc3d-crease-bottom"></div>
           <div class="cc3d-stumps cc3d-stumps-top${breaksStumps && !wicketAtBottom ? reducedMotion() ? " is-broken" : " is-breaking" : ""}" style="--cc3d-break-delay:${stumpBreakDelay}ms"><i></i><i></i><i></i></div><div class="cc3d-stumps cc3d-stumps-bottom${breaksStumps && wicketAtBottom ? reducedMotion() ? " is-broken" : " is-breaking" : ""}" style="--cc3d-break-delay:${stumpBreakDelay}ms"><i></i><i></i><i></i></div>
           <div class="cc3d-player-layer">${actorMarkup}
@@ -187,6 +193,7 @@
             <span class="cc3d-ball-shadow" style="left:${release.x}%;top:${release.y}%"></span>
           </div>
         </div>`;
+      setFieldMapVisible(fieldMapVisible);
 
       const ballNode = el.querySelector(".cc3d-ball");
       if (motion && typeof ballNode.animate === "function") {
@@ -333,9 +340,10 @@
         }
         if (breaksStumps) {
           el.querySelectorAll(`${wicketAtBottom ? ".cc3d-stumps-bottom" : ".cc3d-stumps-top"} i`).forEach((stump, index) => {
+            const direction = index === 0 ? -1 : 1;
             animations.push(stump.animate(
-              [{ transform: "translate(0,0) rotate(0)" }, { transform: `translate(${index === 1 ? 8 : index === 0 ? -5 : 6}px,-9px) rotate(${index === 1 ? 38 : -28}deg)` }],
-              { duration: 600, delay: stumpBreakDelay, fill: "forwards", easing: "ease-out" },
+              [{ transform: "translate(0,0) rotate(0)" }, { transform: `translate(${direction * 12}px,4px) rotate(${direction * 82}deg)` }],
+              { duration: 760, delay: stumpBreakDelay, fill: "forwards", easing: "ease-out" },
             ));
           });
         }
@@ -379,8 +387,20 @@
       emptyScene();
     }
 
+    function setFieldMapVisible(visible) {
+      fieldMapVisible = Boolean(visible);
+      el.classList.toggle("is-field-map-visible", fieldMapVisible);
+      el.setAttribute("aria-label", fieldMapVisible
+        ? "Stylized cricket replay with illustrative right-handed field positions"
+        : "Stylized 3D cricket highlights replay");
+      const foot = el.querySelector(".cc3d-scene-foot");
+      if (foot) foot.textContent = fieldMapVisible
+        ? "Illustrative right-handed field setting · exact player positions are not recorded"
+        : "Profile photos appear when available";
+    }
+
     emptyScene();
-    return { el, play, clear };
+    return { el, play, clear, setFieldMapVisible };
   }
 
   window.ccHighlights3d = { create };

@@ -10,7 +10,8 @@
  *    extras, total, yet to bat and fall of wickets;
  *  - Commentary: every ball, latest first, with an end-of-over line.
  * Everything is worked out from the ball-by-ball scorebook (GET /api/public/match/{id}), so the page always
- * matches the Score page. Live matches refresh every 10 seconds (only redrawn when something changed) and new
+ * matches the Score page. Live matches refresh every 10 seconds (3 seconds while the viewer enables narration,
+ * only redrawn when something changed) and new
  * fours / sixes / wickets / fifties / hundreds and the win are celebrated (celebrate.js).
  * Dec 28 2026 (Amit: "live animated game play ball by ball and once the game is over we will show the highlights
  * of the game"): the Live tab opens with an animated ball card - every new ball pops in (several new balls play one
@@ -57,6 +58,23 @@
   const ballRuns = (b) => Number(b.runs_bat || 0) + Number(b.extras_runs || 0);
   const rate = (runs, legal) => (legal ? (runs / (legal / 6)).toFixed(2) : "0.00");
   const same = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+
+  function inningsVoiceAnnouncement(inn) {
+    const number = Number(inn?.inning_number);
+    const batting = String(inn?.batting_team || "").trim();
+    const bowling = String(inn?.bowling_team || "").trim();
+    if (!Number.isFinite(number) || !batting || !bowling) return "";
+    const start = number === 1 ? "First innings" : number === 2 ? "Second innings begins" : `Innings ${number} begins`;
+    return `${start}. ${batting} batting; ${bowling} bowling.`;
+  }
+
+  function currentLiveInning(match) {
+    const innings = (Array.isArray(match?.scorebook?.innings) ? match.scorebook.innings : [])
+      .slice().sort((a, b) => Number(a.inning_number) - Number(b.inning_number));
+    return innings.find((inn) => String(inn.status || "").toLowerCase() === "live") ||
+      innings.slice().reverse().find((inn) =>
+        (inn.balls || []).length && String(inn.status || "").toLowerCase() !== "completed") || null;
+  }
 
   function inningsFacts(inn) {
     const balls = Array.isArray(inn.balls) ? inn.balls : [];
@@ -487,8 +505,11 @@
 
   function renderLive(match, state) {
     const { current, facts: f, isLive } = state;
-    if (!current) return '<p class="pm-empty">No balls bowled yet. The score shows here as soon as scoring starts.</p>';
-    const parts = [];
+    const parts = [liveVoiceControl()];
+    if (!current) {
+      parts.push('<p class="pm-empty">No balls bowled yet. The score shows here as soon as scoring starts.</p>');
+      return parts.join("");
+    }
     const showNow = isLive && !f.done;
     if (f.balls.length) parts.push(`<div class="pm-stage">${groundSlot("live")}${ballCardHtml(match)}</div>`);
     if (f.balls.length) parts.push(`<div class="pm-strip" data-recent>${overStrip(f)}</div>`);
@@ -745,7 +766,9 @@
   let cardTimer = null;
   const cardSeen = new Set();
   let cardFirst = true;
+  const liveVoice = { enabled: false, queue: [], speaking: false, utteranceId: 0, fallbackTimer: null, error: "", announcedInning: null };
   const CARD_MS = 1600;
+  const NARRATION_POLL_MS = 3000;
   const reducedMotion = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const soundOn = () => {
     try {
@@ -829,6 +852,7 @@
       const scores = runningScores(inn);
       (inn.balls || []).forEach((ball) => all.push({ ball, inn, score: scores.get(ball) }));
     });
+    queueLiveInningsAnnouncement(match);
     const key = (e) => e.ball.id || `${e.inn.inning_number}:${e.ball.over_number}.${e.ball.ball_number}:${e.ball.striker}:${e.ball.bowler}`;
     if (cardFirst) {
       cardFirst = false;
@@ -844,6 +868,7 @@
       if (!cardQueue.length && !cardTimer && latest && cardEntry && key(latest) !== key(cardEntry)) cardEntry = latest;
       return false;
     }
+    if (liveVoice.enabled) enqueueLiveCommentary(fresh);
     cardQueue.push(...fresh);
     if (cardQueue.length > 8) cardQueue.splice(0, cardQueue.length - 8);
     if (!cardTimer) playNextCard();
@@ -854,8 +879,12 @@
   let ground = null;
   let highlightScene = null;
   let groundBusyUntil = 0;
+  let fieldMapVisible = false;
   const groundOk = () => Boolean(window.ccGround);
   const highlightSceneOk = () => Boolean(window.ccHighlights3d);
+  function fieldMapButton() {
+    return `<button type="button" class="pm-ground-btn" data-field-map aria-pressed="${fieldMapVisible}" title="Show illustrative field positions for a right-handed batter">Field positions</button>`;
+  }
   function groundSlot(mode) {
     if (mode === "reel" && !groundOk() && !highlightSceneOk()) return "";
     if (mode !== "reel" && !groundOk()) return "";
@@ -863,16 +892,19 @@
       return `<div class="pm-ground pm-reel" data-ground-slot="reel">
           <div class="pm-ground-head"><span>🎬 3D highlights</span>
             <div class="pm-reel-controls">
-              <button type="button" class="pm-ground-btn" data-reel-voice title="Prefers a male English voice when your browser offers one" aria-pressed="${reel.narration}" ${reel.voiceAvailable ? "" : "disabled"}>${reel.voiceAvailable ? reel.narration ? "🔊 Narration on" : "🔈 Narration off" : "Narration unavailable"}</button>
+              ${fieldMapButton()}
+              <button type="button" class="pm-ground-btn" data-reel-voice title="Uses a voice matching this match's gender when your browser offers one" aria-pressed="${reel.narration}" ${reel.voiceAvailable ? "" : "disabled"}>${reel.voiceAvailable ? reel.narration ? "🔊 Narration on" : "🔈 Narration off" : "Narration unavailable"}</button>
               <button type="button" class="pm-ground-btn" data-reel aria-pressed="${reel.playing}">${reel.playing ? "⏹ Stop" : reel.index > 0 ? "▶ Play again" : "▶ Play highlights"}</button>
             </div></div>
           <div data-ground-mount></div>
-          <p class="pm-reel-caption" data-reel-caption role="status" aria-live="polite">${reel.caption || "Tap Play to watch the highlights unfold. Turn on narration for spoken commentary."}</p>
+          <p class="pm-field-map-note" data-field-map-note hidden>Illustrative right-handed field setting; the scorebook does not record exact player positions.</p>
+          <p class="pm-reel-caption" data-reel-caption role="status" aria-live="polite">${reel.caption || (reel.voiceAvailable ? "Tap Play to watch the highlights with narration; use Narration to turn it off." : "Tap Play to watch the highlights unfold.")}</p>
         </div>`;
     }
     return `<div class="pm-ground" data-ground-slot="live">
-        <div class="pm-ground-head"><span>🏟️ Live ground</span></div>
+        <div class="pm-ground-head"><span>🏟️ Live ground</span>${fieldMapButton()}</div>
         <div data-ground-mount></div>
+        <p class="pm-field-map-note" data-field-map-note hidden>Illustrative right-handed field setting; the scorebook does not record exact player positions.</p>
         <p class="pm-ground-note" data-ground-note></p>
       </div>`;
   }
@@ -886,6 +918,14 @@
     const note = root && root.querySelector("[data-ground-note]");
     if (note) note.textContent = groundNote(ball);
   }
+  function paintFieldMap() {
+    const button = root && root.querySelector("[data-field-map]");
+    if (button) button.setAttribute("aria-pressed", String(fieldMapVisible));
+    const note = root && root.querySelector("[data-field-map-note]");
+    if (note) note.hidden = !fieldMapVisible;
+    if (ground) ground.setFieldMapVisible(fieldMapVisible);
+    if (highlightScene) highlightScene.setFieldMapVisible(fieldMapVisible);
+  }
   // after every redraw: put the (one, kept) ground back in its place, without stopping a ball that is playing
   function mountGround() {
     const mount = root && root.querySelector("[data-ground-mount]");
@@ -894,11 +934,13 @@
     if (slot === "reel" && highlightSceneOk()) {
       if (!highlightScene) highlightScene = window.ccHighlights3d.create();
       mount.appendChild(highlightScene.el);
+      highlightScene.setFieldMapVisible(fieldMapVisible);
       return;
     }
     if (!groundOk()) return;
     if (!ground) ground = window.ccGround.create();
     mount.appendChild(ground.el);
+    ground.setFieldMapVisible(fieldMapVisible);
     if (slot === "live") {
       if (Date.now() >= groundBusyUntil && cardEntry) ground.show(cardEntry.ball, ballCardFor(cardEntry)?.big || "");
       setGroundNote(cardEntry && cardEntry.ball);
@@ -960,6 +1002,7 @@
   }
 
   // Highlights reel: the (filtered) highlights replayed on the ground one after another.
+  const reelSpeechAvailable = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
   const reel = {
     playing: false,
     index: 0,
@@ -969,11 +1012,12 @@
     caption: "",
     list: [],
     current: null,
-    narration: false,
-    voiceAvailable: Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance),
+    narration: reelSpeechAvailable,
+    voiceAvailable: reelSpeechAvailable,
     voiceId: 0,
     animationDone: false,
     voiceDone: true,
+    announcedInning: null,
   };
   const plainText = (html) => String(html).replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   function reelWord(it) {
@@ -1002,29 +1046,224 @@
     reel.voiceFallbackTimer = null;
     if (window.speechSynthesis) window.speechSynthesis.cancel();
   }
-  function maleReelVoice() {
+  function replayVoiceGender() {
+    return String(lastData && lastData.replay_voice_gender || "male").toLowerCase() === "female" ? "female" : "male";
+  }
+  function matchReelVoice() {
     if (!window.speechSynthesis) return null;
     const voices = window.speechSynthesis.getVoices();
     const english = voices.filter((voice) => /^en([_-]|$)/i.test(voice.lang || ""));
-    const masculineName = /\b(male|david|daniel|james|alex|guy|fred|mark|george|richard|ryan|matthew|thomas|oliver|aaron|jason|lee|gordon|rishi)\b/i;
-    return english.find((voice) => masculineName.test(`${voice.name} ${voice.voiceURI}`)) || null;
+    const voiceHints = replayVoiceGender() === "female"
+      ? /\b(female|zira|samantha|victoria|karen|susan|hazel|aria|jenny|eva|sara|julia|emma|olivia|tessa|moira|fiona)\b/i
+      : /\b(male|david|daniel|james|alex|guy|fred|mark|george|richard|ryan|matthew|thomas|oliver|aaron|jason|lee|gordon|rishi)\b/i;
+    return english.find((voice) => voiceHints.test(`${voice.name} ${voice.voiceURI}`)) || null;
+  }
+  function liveVoiceControl() {
+    const supported = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+    const label = !supported ? "Narration unavailable" : liveVoice.enabled ? "🔊 Live commentary on" : liveVoice.error ? "🔈 Retry live commentary" : "🔈 Enable live commentary";
+    return `<div class="pm-live-voice">
+      <button type="button" class="pm-live-voice-btn" data-live-voice aria-pressed="${liveVoice.enabled}" ${supported ? "" : "disabled"}>${label}</button>
+      <span>${liveVoice.error || "Speak new deliveries as they arrive. Earlier balls won't be replayed."}</span>
+    </div>`;
+  }
+  function paintLiveVoiceControl() {
+    const button = root && root.querySelector("[data-live-voice]");
+    if (button) {
+      const supported = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+      button.disabled = !supported;
+      button.textContent = !supported ? "Narration unavailable" : liveVoice.enabled ? "🔊 Live commentary on" : liveVoice.error ? "🔈 Retry live commentary" : "🔈 Enable live commentary";
+      button.setAttribute("aria-pressed", String(liveVoice.enabled));
+    }
+    const hint = root && root.querySelector(".pm-live-voice span");
+    if (hint) hint.textContent = liveVoice.error || "Speak new deliveries as they arrive. Earlier balls won't be replayed.";
+    const footer = root && root.querySelector(".pm-foot");
+    if (footer) footer.textContent = liveVoice.enabled ? "Live commentary checks for new deliveries every 3 seconds." : lastData && matchState(lastData).isLive ? "Updates by itself every 10 seconds." : "";
+  }
+  function liveScorePhrase(entry) {
+    const score = entry.score || {};
+    const wickets = Number(score.wickets || 0);
+    return `${Number(score.runs || 0)} for ${wickets} wicket${wickets === 1 ? "" : "s"} after ${spokenOverPhrase(overs(Number(score.legal || 0)))}`;
+  }
+  function caughtDismissal(ball, bowler) {
+    const fielder = String(ball.fielder || "").trim();
+    if (!fielder) return `caught off ${bowler}; the fielder's name was not recorded`;
+    return same(fielder, bowler) ? `caught and bowled by ${fielder}` : `caught by ${fielder} off ${bowler}`;
+  }
+  function liveDeliveryCommentary(entry) {
+    const ball = entry.ball || {};
+    const batter = String(ball.striker || "the batter").trim();
+    const bowler = String(ball.bowler || "the bowler").trim();
+    const out = String(ball.wicket_player || batter).trim();
+    const runs = Math.max(0, Number(ball.runs_bat) || 0);
+    const extras = Math.max(0, Number(ball.extras_runs) || 0);
+    const extraType = String(ball.extras_type || "").toLowerCase();
+    let event = "";
+    if (ball.wicket) {
+      const fielder = String(ball.fielder || "").trim();
+      const dismissal = String(ball.wicket_type || "").toLowerCase();
+      const detail = {
+        bowled: `bowled by ${bowler}`,
+        caught: caughtDismissal(ball, bowler),
+        lbw: `leg before wicket to ${bowler}`,
+        run_out: `run out${fielder ? ` by ${fielder}` : ""}`,
+        stumped: fielder ? `stumped by ${fielder}` : "stumped",
+        hit_wicket: "hit wicket",
+        retired_hurt: "retired hurt",
+        retired_out: "retired out",
+      }[dismissal] || "out";
+      event = `Wicket! ${out} is ${detail}.`;
+    } else if (extraType === "wide") {
+      event = "Wide.";
+    } else if (extraType === "no_ball") {
+      event = "No-ball.";
+    } else if (extraType === "bye" || extraType === "leg_bye") {
+      event = `The team adds ${extras} ${extraType === "bye" ? "bye" : "leg bye"} run${extras === 1 ? "" : "s"}.`;
+    } else if (runs === 6) {
+      event = "Six! Six runs off the bat.";
+    } else if (runs === 4) {
+      event = "Four! Four runs off the bat.";
+    } else if (runs > 0) {
+      event = `${runs} run${runs === 1 ? "" : "s"} off the bat.`;
+    } else {
+      event = "Dot ball.";
+    }
+    if (ball.wicket && runs > 0) event += ` ${runs} run${runs === 1 ? "" : "s"} completed.`;
+    else if (extraType === "wide" || extraType === "no_ball") {
+      if (runs > 0) event += ` ${runs} run${runs === 1 ? "" : "s"} off the bat.`;
+      if (extras > 0) event += ` ${extras} extra run${extras === 1 ? "" : "s"}.`;
+    }
+    return `Batter ${batter}. Bowler ${bowler}. ${event} Score ${liveScorePhrase(entry)}.`;
+  }
+  function finishLiveUtterance(id) {
+    if (id !== liveVoice.utteranceId) return;
+    clearTimeout(liveVoice.fallbackTimer);
+    liveVoice.fallbackTimer = null;
+    liveVoice.speaking = false;
+    speakNextLiveDelivery();
+  }
+  function failLiveUtterance(id, error) {
+    if (id !== liveVoice.utteranceId) return;
+    console.error("[Public Match] Live narration failed.", error);
+    liveVoice.utteranceId += 1;
+    liveVoice.enabled = false;
+    liveVoice.queue = [];
+    liveVoice.announcedInning = null;
+    liveVoice.speaking = false;
+    liveVoice.error = "Narration couldn't play. Check browser audio permissions and try again.";
+    clearTimeout(liveVoice.fallbackTimer);
+    liveVoice.fallbackTimer = null;
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    paintLiveVoiceControl();
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => !document.hidden && loadMatch(), POLL_MS);
+  }
+  function speakLiveText(text) {
+    if (!liveVoice.enabled || !reelSpeechAvailable || !text) return;
+    const id = ++liveVoice.utteranceId;
+    const utterance = new window.SpeechSynthesisUtterance(text);
+    utterance.rate = 1;
+    const voice = matchReelVoice();
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+    }
+    liveVoice.speaking = true;
+    utterance.onend = () => finishLiveUtterance(id);
+    utterance.onerror = (event) => failLiveUtterance(id, event && event.error);
+    liveVoice.fallbackTimer = setTimeout(() => finishLiveUtterance(id), Math.max(8000, text.length * 120));
+    try {
+      window.speechSynthesis.speak(utterance);
+    } catch (error) {
+      failLiveUtterance(id, error);
+    }
+  }
+  function speakNextLiveDelivery() {
+    if (!liveVoice.enabled || liveVoice.speaking || !liveVoice.queue.length) return;
+    const entry = liveVoice.queue.shift();
+    speakLiveText(entry.inningsAnnouncement || liveDeliveryCommentary(entry));
+  }
+  function queueLiveInningsAnnouncement(match) {
+    if (!liveVoice.enabled) return;
+    const inning = currentLiveInning(match);
+    const number = Number(inning?.inning_number);
+    const announcement = inningsVoiceAnnouncement(inning);
+    if (!announcement || number === liveVoice.announcedInning) return;
+    liveVoice.announcedInning = number;
+    liveVoice.queue.push({ inningsAnnouncement: announcement });
+    speakNextLiveDelivery();
+  }
+  function enqueueLiveCommentary(entries) {
+    liveVoice.queue.push(...entries);
+    if (liveVoice.queue.length > 6) {
+      const announcements = liveVoice.queue.filter((entry) => entry.inningsAnnouncement);
+      const important = liveVoice.queue.filter((entry) => entry.ball &&
+        (entry.ball.wicket || Number(entry.ball.runs_bat || 0) === 4 || Number(entry.ball.runs_bat || 0) === 6)).slice(-3);
+      const recent = liveVoice.queue.slice(-3);
+      const keep = new Set([...announcements, ...important, ...recent]);
+      liveVoice.queue = liveVoice.queue.filter((entry) => keep.has(entry));
+    }
+    speakNextLiveDelivery();
+  }
+  function stopLiveNarration() {
+    liveVoice.enabled = false;
+    liveVoice.queue = [];
+    liveVoice.announcedInning = null;
+    liveVoice.utteranceId += 1;
+    liveVoice.speaking = false;
+    clearTimeout(liveVoice.fallbackTimer);
+    liveVoice.fallbackTimer = null;
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    paintLiveVoiceControl();
+  }
+  function toggleLiveNarration() {
+    if (!reelSpeechAvailable) return;
+    if (liveVoice.enabled) {
+      stopLiveNarration();
+    } else {
+      liveVoice.enabled = true;
+      liveVoice.queue = [];
+      liveVoice.error = "";
+      const inning = currentLiveInning(lastData);
+      const announcement = inningsVoiceAnnouncement(inning);
+      liveVoice.announcedInning = announcement ? Number(inning.inning_number) : null;
+      paintLiveVoiceControl();
+      speakLiveText(`Live commentary is on. ${announcement || "Waiting for an innings to begin."}`);
+    }
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(loadMatch, liveVoice.enabled ? 0 : POLL_MS);
+  }
+  function spokenReelScore(value) {
+    const score = String(value || "");
+    const parsed = score.match(/^\s*([\d,]+)\s*\/\s*(\d+)(?:\s*\(([^)]*)\))?/);
+    if (!parsed) return score.replace(/\//g, " for ");
+    const wickets = Number(parsed[2]);
+    const phrase = `${parsed[1].replace(/,/g, "")} for ${wickets} wicket${wickets === 1 ? "" : "s"}`;
+    const overText = parsed[3] ? spokenOverPhrase(parsed[3]) : "";
+    return `${phrase}${overText ? ` after ${overText}` : ""}`;
+  }
+  function spokenOverPhrase(value) {
+    const parsed = String(value || "").match(/^\s*(\d+)(?:\.(\d+))?/);
+    if (!parsed) return String(value || "").replace(/\//g, " ");
+    const completedOvers = Number(parsed[1]);
+    const balls = Number(parsed[2] || 0);
+    const overText = `${completedOvers} over${completedOvers === 1 ? "" : "s"}`;
+    if (!balls) return overText;
+    return `${overText} and ${balls} ball${balls === 1 ? "" : "s"}`;
   }
   function maybeScheduleReelNext() {
     if (!reel.playing || !reel.animationDone || !reel.voiceDone || reel.timer) return;
     reel.timer = setTimeout(reelStep, 250);
   }
-  function speakReelHighlight(it) {
-    if (!reel.narration || !reel.voiceAvailable || !it) {
+  function speakReelText(text) {
+    if (!reel.narration || !reel.voiceAvailable || !text) {
       reel.voiceDone = true;
       maybeScheduleReelNext();
       return;
     }
-    const lines = it.texts.map(plainText).filter(Boolean);
-    const text = [...lines, `Score ${it.at}.`].filter(Boolean).join(". ");
     const voiceId = ++reel.voiceId;
     const utterance = new window.SpeechSynthesisUtterance(text);
     utterance.rate = 1;
-    const voice = maleReelVoice();
+    const voice = matchReelVoice();
     if (voice) {
       utterance.voice = voice;
       utterance.lang = voice.lang;
@@ -1036,11 +1275,61 @@
       reel.voiceDone = true;
       maybeScheduleReelNext();
     };
+    const fail = (error) => {
+      if (voiceId !== reel.voiceId) return;
+      console.error("[Public Match] Highlights narration failed.", error);
+      reel.narration = false;
+      cancelReelSpeech();
+      reel.voiceDone = true;
+      reel.caption = "Narration couldn't play. Check browser audio permissions and try again.";
+      paintReel();
+      maybeScheduleReelNext();
+    };
     utterance.onend = finish;
-    utterance.onerror = finish;
+    utterance.onerror = (event) => fail(event && event.error);
     reel.voiceDone = false;
-    window.speechSynthesis.speak(utterance);
     reel.voiceFallbackTimer = setTimeout(finish, 15000);
+    try {
+      window.speechSynthesis.speak(utterance);
+    } catch (error) {
+      fail(error);
+    }
+  }
+  function speakReelHighlight(it) {
+    if (!reel.narration || !reel.voiceAvailable || !it) {
+      reel.voiceDone = true;
+      maybeScheduleReelNext();
+      return;
+    }
+    const ball = it.b || {};
+    const batter = String(ball.striker || ball.wicket_player || "The batter").trim();
+    const bowler = String(ball.bowler || "the bowler").trim();
+    const runs = Math.max(0, Number(ball.runs_bat) || 0);
+    const runText = runs ? `${batter} scored ${runs} run${runs === 1 ? "" : "s"} off the bat.` : "No runs were scored off the bat.";
+    const extras = Math.max(0, Number(ball.extras_runs) || 0);
+    const extraText = extras ? `The team added ${extras} extra run${extras === 1 ? "" : "s"}.` : "";
+    const dismissedBatter = String(ball.wicket_player || batter).trim();
+    const dismissal = String(ball.wicket_type || "").toLowerCase();
+    const wicketText = !ball.wicket ? ""
+      : dismissal === "caught"
+        ? `Wicket: ${dismissedBatter} is ${caughtDismissal(ball, bowler)}.`
+        : dismissal === "bowled"
+          ? `Wicket! ${dismissedBatter} is bowled by ${bowler}.`
+          : `Wicket: ${dismissedBatter} is out.`;
+    const milestoneText = it.texts.map(plainText).find((line) => /\b(FIFTY|HUNDRED|150 UP|DOUBLE HUNDRED|FIVE WICKETS|HAT-TRICK)\b/i.test(line)) || "";
+    const number = Number(it.inn?.inning_number);
+    const inningText = number !== reel.announcedInning ? inningsVoiceAnnouncement(it.inn) : "";
+    if (inningText) reel.announcedInning = number;
+    const text = [
+      inningText,
+      `Batter ${batter}. Bowler ${bowler}.`,
+      runText,
+      extraText,
+      wicketText,
+      milestoneText,
+      `Score: ${spokenReelScore(it.at)}.`,
+    ].filter(Boolean).join(" ");
+    speakReelText(text);
   }
   function paintReel() {
     const cap = root && root.querySelector("[data-reel-caption]");
@@ -1118,6 +1407,7 @@
     if (!reel.list.length) return;
     reel.playing = true;
     reel.index = 0;
+    reel.announcedInning = null;
     const box = root.querySelector(".pm-reel");
     if (box) {
       const stickyHead = root.querySelector(".pm-head");
@@ -1130,7 +1420,15 @@
         });
       }
     }
-    reelStep();
+    const firstInning = matchState(lastData).innings[0];
+    const intro = reel.narration ? inningsVoiceAnnouncement(firstInning) : "";
+    if (intro) {
+      reel.announcedInning = Number(firstInning.inning_number);
+      reel.animationDone = true;
+      speakReelText(intro);
+    } else {
+      reelStep();
+    }
   }
   function stopReel() {
     clearTimeout(reel.timer);
@@ -1246,6 +1544,7 @@
     const state = matchState(match);
     if (state.done && activeTab === "live") activeTab = "scorecard";
     if (activeTab === "highlights" && !(state.done && state.played.length)) activeTab = state.done ? "scorecard" : "live";
+    if (activeTab !== "live" && liveVoice.enabled) stopLiveNarration();
     const body = activeTab === "scorecard" ? renderScorecardTab(match, state) : activeTab === "commentary" ? renderCommentaryTab(match, state) : activeTab === "highlights" ? renderHighlightsTab(match, state) : renderLive(match, state);
     const updated = document.getElementById("pmUpdated")?.textContent || "";
     root.innerHTML = `
@@ -1260,11 +1559,12 @@
       <p class="pm-action-status" data-delete-status role="status" aria-live="polite"></p>
       ${renderTabs(state.done, state.played.length > 0)}
       <section class="pm-body" role="tabpanel">${body}</section>
-      <p class="pm-foot">${state.isLive ? "Updates by itself every 10 seconds." : ""}</p>`;
+      <p class="pm-foot">${liveVoice.enabled ? "Live commentary checks for new deliveries every 3 seconds." : state.isLive ? "Updates by itself every 10 seconds." : ""}</p>`;
     const stamp = document.getElementById("pmUpdated");
     if (stamp) stamp.textContent = updated;
     if (activeTab !== "highlights" && reel.playing) stopReel();
     mountGround();
+    paintFieldMap();
   }
 
   root?.addEventListener("click", async (event) => {
@@ -1283,6 +1583,15 @@
     }
     if (event.target.closest("[data-reel]")) {
       toggleReel();
+      return;
+    }
+    if (event.target.closest("[data-field-map]")) {
+      fieldMapVisible = !fieldMapVisible;
+      paintFieldMap();
+      return;
+    }
+    if (event.target.closest("[data-live-voice]")) {
+      toggleLiveNarration();
       return;
     }
     if (event.target.closest("[data-reel-voice]")) {
@@ -1477,19 +1786,23 @@
       // Keep checking until the match is finished (Oct 31): at the innings break nothing is "live", and before the
       // first ball nothing has started - the page must still pick up the chase / the first ball by itself.
       const started = innings.some((inning) => (inning.balls || []).length);
-      const wait = finishedNow ? 0 : isLive || started ? POLL_MS : 30000;
+      const wait = finishedNow ? 0 : liveVoice.enabled ? NARRATION_POLL_MS : isLive || started ? POLL_MS : 30000;
       clearTimeout(refreshTimer);
       refreshTimer = wait ? setTimeout(() => !document.hidden && loadMatch(), wait) : null;
     } catch (error) {
       console.error("[Public Match]", error);
       if (!lastData) root.innerHTML = `<p class="pm-empty">${esc(error.message)}</p>`;
       clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => !document.hidden && loadMatch(), 30000);
+      refreshTimer = setTimeout(() => !document.hidden && loadMatch(), liveVoice.enabled ? NARRATION_POLL_MS : 30000);
     }
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && refreshTimer) loadMatch();
+    if (document.hidden) {
+      stopLiveNarration();
+      if (reel.playing) stopReel();
+    }
+    else if (refreshTimer) loadMatch();
   });
 
   if (document.readyState === "loading") {

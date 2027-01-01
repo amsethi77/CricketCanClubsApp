@@ -26,11 +26,19 @@
   const KEEPER = { x: 0, y: 34 };
   const RUN_UP_FROM = { x: -3, y: -62 };
   const RELEASE = { x: -1, y: -21 };
-  // nine fielders, a standard ring (slip, point, cover, mid-off, mid-on, midwicket, square leg, fine leg, third man)
-  const FIELDERS = [
-    { x: -11, y: 37 }, { x: -52, y: 18 }, { x: -56, y: -18 }, { x: -24, y: -58 }, { x: 24, y: -58 },
-    { x: 57, y: -16 }, { x: 51, y: 22 }, { x: 40, y: 76 }, { x: -46, y: 74 },
+  // Positions are relative to a right-handed striker facing the bowler; the scorebook does not save field settings.
+  const FIELD_POSITIONS = [
+    { label: "Slip", x: 15, y: 36, replayX: 56, replayY: 75 },
+    { label: "Point", x: 52, y: 14, replayX: 76, replayY: 58 },
+    { label: "Cover", x: 52, y: -16, replayX: 76, replayY: 40 },
+    { label: "Mid-off", x: 28, y: -55, replayX: 65, replayY: 23 },
+    { label: "Mid-on", x: -28, y: -55, replayX: 35, replayY: 23 },
+    { label: "Midwicket", x: -52, y: -16, replayX: 24, replayY: 40 },
+    { label: "Square leg", x: -52, y: 16, replayX: 24, replayY: 58 },
+    { label: "Fine leg", x: -40, y: 60, replayX: 28, replayY: 78 },
+    { label: "Third man", x: 40, y: 60, replayX: 72, replayY: 78 },
   ];
+  const FIELDERS = FIELD_POSITIONS;
 
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -114,7 +122,7 @@
   // ---------- drawing ----------
   function groundMarkup(withPlayers) {
     const fielders = withPlayers
-      ? FIELDERS.map((f, i) => `<g class="cg-fielder" data-f="${i}" transform="translate(${f.x} ${f.y})"><circle r="4.4" /><circle class="cg-head" r="1.9" cy="-0.5" /></g>`).join("")
+      ? FIELDERS.map((f, i) => `<g class="cg-fielder" data-f="${i}" data-position="${f.label}" transform="translate(${f.x} ${f.y})"><circle r="4.4" /><circle class="cg-head" r="1.9" cy="-0.5" /><text class="cg-position-label" y="9">${f.label}</text></g>`).join("")
       : "";
     const players = withPlayers
       ? `${fielders}
@@ -142,6 +150,7 @@
       <circle class="cg-rope" r="${R}" />
       <path class="cg-rope-flash" d="" />
       <circle class="cg-ring" r="52" />
+      <text class="cg-side-label cg-off-side" x="67" y="3">OFF SIDE</text><text class="cg-side-label cg-leg-side" x="-67" y="3">LEG SIDE</text>
       <rect class="cg-pitch" x="-6.5" y="-27" width="13" height="54" rx="1.5" />
       <line class="cg-crease" x1="-7.5" y1="19" x2="7.5" y2="19" /><line class="cg-crease" x1="-7.5" y1="-19" x2="7.5" y2="-19" />
       ${stumps(STUMPS_BAT, "cg-s-bat")}${stumps(STUMPS_BOWL, "cg-s-bowl")}
@@ -200,6 +209,12 @@
     const burst = q(".cg-burst");
     let frame = 0;
 
+    const setFieldMapVisible = (visible) => {
+      svg.classList.toggle("cg-show-field-positions", Boolean(visible));
+      svg.setAttribute("aria-label", visible
+        ? "Animated cricket ground with illustrative right-handed field positions"
+        : "Animated cricket ground");
+    };
     const place = (el, p, extra = "") => el.setAttribute("transform", `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)})${extra}`);
     const setBall = (p, h = 0, show = true) => {
       ball.setAttribute("cx", p.x.toFixed(2));
@@ -233,8 +248,10 @@
     const breakStumps = (el, t) => {
       const lines = el.querySelectorAll("line");
       lines.forEach((line, i) => {
-        const dir = i === 3 ? 0 : i - 1;
-        const off = i === 3 ? `translate(${(t * 3).toFixed(2)} ${(-t * 5).toFixed(2)}) rotate(${(t * 70).toFixed(1)})` : `rotate(${(dir * t * 28).toFixed(1)} ${line.getAttribute("x1")} 0)`;
+        const dir = i === 0 ? -1 : 1;
+        const off = i === 3
+          ? `translate(${(t * 18).toFixed(2)} ${(-t * 17).toFixed(2)}) rotate(${(t * 230).toFixed(1)} 0 -5.4)`
+          : `translate(${(dir * t * 3).toFixed(2)} 0) rotate(${(dir * t * 82).toFixed(1)} ${line.getAttribute("x1")} 0)`;
         line.setAttribute("transform", t ? off : "");
       });
     };
@@ -449,8 +466,8 @@
     }
 
     reset();
-    return { el: wrap, play, show, clear: reset };
+    return { el: wrap, play, show, clear: reset, setFieldMapVisible };
   }
 
-  window.ccGround = { create, spotFor, pickerSvg, pointFromEvent, hasMark };
+  window.ccGround = { create, spotFor, pickerSvg, pointFromEvent, hasMark, fieldPositions: FIELD_POSITIONS };
 })();

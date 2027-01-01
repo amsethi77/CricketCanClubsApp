@@ -12,6 +12,9 @@
 .cg-stumps .cg-bails { stroke: #f59e0b; stroke-width: .7; }
 .cg-fielder circle, .cg-keeper circle, .cg-bowler circle { fill: #1d4ed8; stroke: #fff; stroke-width: .6; }
 .cg-fielder .cg-head, .cg-keeper .cg-head, .cg-bowler .cg-head, .cg-bat .cg-head { fill: #fde68a; stroke: none; }
+.cg-position-label, .cg-side-label { display: none; fill: #fff; stroke: #0f172a; stroke-width: .8; paint-order: stroke; font: 800 4px Inter, system-ui, sans-serif; text-anchor: middle; pointer-events: none; }
+.cg-side-label { font-size: 4.6px; letter-spacing: .12px; }
+.cg-svg.cg-show-field-positions .cg-position-label, .cg-svg.cg-show-field-positions .cg-side-label { display: block; }
 .cg-keeper circle:first-child { fill: #0f766e; }
 .cg-bat circle { fill: #f8fafc; stroke: #0f172a; stroke-width: .6; }
 .cg-bat .cg-blade { fill: #a16207; }
@@ -38,6 +41,8 @@
 .pm-ground-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 2px 8px; font: 700 13px Inter, system-ui, sans-serif; }
 .pm-reel-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .pm-ground-note { margin: 8px 2px 0; font: 500 12px/1.35 Inter, system-ui, sans-serif; color: #cbd5e1; text-align: center; }
+.pm-field-map-note { margin: 5px 2px 0; color: #cbd5e1; font: 500 11px/1.35 Inter, system-ui, sans-serif; text-align: center; }
+.pm-field-map-note[hidden] { display: none; }
 .pm-app .pm-ground-btn { min-height: 0 !important; padding: 5px 12px !important; border-radius: 999px !important; border: 1px solid rgba(255,255,255,.4) !important;
   background: rgba(255,255,255,.1) !important; color: #fff !important; font: 700 12px Inter, system-ui, sans-serif !important; box-shadow: none !important; cursor: pointer; }
 .pm-app .pm-ground-btn:disabled { cursor: not-allowed; opacity: .55; }

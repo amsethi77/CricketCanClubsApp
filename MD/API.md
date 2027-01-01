@@ -7,8 +7,9 @@ https://cricketcanclubs-web.azurewebsites.net/docs), and **/openapi.json** for c
 
 ## How to call it
 
-1. Sign in: `POST /api/auth/signin` with `{"identifier": "<mobile or email>", "password": "..."}`. The answer has
-   `token`, the `user` (roles, club) and the clubs he can switch to.
+1. Sign in: `POST /api/auth/signin` with the account's `identifier` (mobile or email) and either `password` or
+   `player_name` (the name linked to that same account). An identifier alone is rejected. The answer has `token`,
+   the `user` (roles, club) and the clubs he can switch to.
 2. Send the token on every call as the header `X-Auth-Token: <token>`. A token stays valid until
    `POST /api/auth/signout` or until it is idle too long (then sign in again: the API answers 401).
 3. Switch club: `POST /api/auth/select-club` `{"club_id": "..."}` - club pages, stats and admin lists follow the
@@ -215,7 +216,7 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | POST | `/api/matches/{match_id}/scorecard` | Update Scorecard |
 | GET | `/api/public/live-matches` | Public Live Matches |
 | GET | `/api/public/live-page` | Public Live Page |
-| GET | `/api/public/match/{match_id}` | Public scorebook; player_photos maps teams to registered participant photo URLs for Highlights. |
+| GET | `/api/public/match/{match_id}` | Public scorebook with team-mapped player_photos and aggregate replay_voice_gender; no individual genders. |
 | GET | `/api/public/match/{match_id}/scorecard.pdf` | Public Match Scorecard Pdf |
 | GET | `/api/quick-score/fixtures` | Quick Score Fixtures |
 | POST | `/api/quick-score/start` | Create a fixture for today so scoring can start straight away. |

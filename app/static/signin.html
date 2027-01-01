@@ -27,7 +27,7 @@
             <div class="stack-card">
               <div class="si-brand" aria-hidden="true">CC</div>
                             <h1 class="signin-title">Sign in</h1>
-              <p class="lede">Use the mobile number or email your club has for you.</p>
+              <p class="lede">Use your club's mobile number or email, plus your password or the player name linked to your account.</p>
               <div id="signinStatus" class="status-banner" hidden></div>
               <!-- Dec 15 2026 (Amit: OAuth2): Continue with Google, filled by oauth_buttons.js; greyed out until the keys are set (no Apple for now, Dec 21) -->
               <div data-oauth-buttons data-oauth-verb="Continue"></div>
@@ -47,19 +47,19 @@
                     <span class="si-icon" aria-hidden="true">
                       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
                     </span>
-                    <input id="signinPassword" name="password" type="password" placeholder="No password? Leave empty" autocomplete="current-password" />
+                    <input id="signinPassword" name="password" type="password" placeholder="Enter your password if you have one" autocomplete="current-password" />
                     <button type="button" class="si-toggle" id="signinPasswordToggle" aria-label="Show password" aria-pressed="false">Show</button>
                   </span>
                 </label>
                   <label class="si-field" for="signinPlayerName" id="signinQuick">
-                    <span class="si-label">Player name <small>(if you have no password)</small></span>
+                    <span class="si-label">Player name <small>(if you are not using a password)</small></span>
                     <span class="si-input">
                       <span class="si-icon" aria-hidden="true">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 10-10-3-3L5 16z"/><path d="M14 7l3 3"/></svg>
                       </span>
                       <input id="signinPlayerName" name="player_name" type="text" placeholder="Name as saved by your club" autocomplete="name" />
                     </span>
-                    <span class="si-hint">No password? Leave it empty and type your name as your club saved it.</span>
+                    <span class="si-hint">Use the name linked to this account. You still need the mobile number or email above.</span>
                   </label>
                 <button class="primary-button wide si-submit" type="submit">Sign in</button>
               </form>
@@ -93,6 +93,6 @@
     <script src="/assets/public_header.js?v=20261204playerprofile"></script>
     <script src="/assets/multipage.js?v=20261204playerprofile"></script>
     <script src="/assets/oauth_buttons.js?v=20261221google"></script>
-    <script src="/assets/signin.js?v=20261215oauth"></script>
+    <script src="/assets/signin.js?v=20270101credentials2"></script>
   </body>
 </html>

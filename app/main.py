@@ -728,6 +728,21 @@ def _auth_identifier_candidates(identifier: str) -> list[str]:
             candidates.append(candidate)
     return candidates
 
+
+def _auth_identifier_matches_member(identifier: str, member: dict[str, Any]) -> bool:
+    clean = str(identifier or "").strip()
+    if not clean:
+        return False
+    if "@" in clean:
+        return clean.lower() == str(member.get("email") or "").strip().lower()
+
+    candidates = set(_auth_identifier_candidates(clean))
+    return bool(candidates) and any(
+        candidates.intersection(_auth_identifier_candidates(str(member.get(field) or "")))
+        for field in ("phone", "mobile")
+    )
+
+
 def _set_auth_cookies(response: Response, token: str, club_id: str = "") -> None:
     response.set_cookie("cricketClubAppAuthToken", token, httponly=False, samesite="lax", path="/")
 
@@ -3110,6 +3125,21 @@ def _member_matches_name(member: dict[str, Any], candidate: str) -> bool:
     if not normalized_candidate:
         return False
     return normalized_candidate in _member_identity_keys(member)
+
+
+def _signin_name_matches_user(store: dict[str, Any], user_row: sqlite3.Row, player_name: str) -> bool:
+    supplied_name = str(player_name or "").strip()
+    if not supplied_name:
+        return False
+
+    resolved_name = resolve_member_name(store, supplied_name)
+    name_candidates = {supplied_name, resolved_name}
+    normalized_candidates = {normalize_name(name) for name in name_candidates if normalize_name(name)}
+    if normalize_name(str(user_row["display_name"] or "")) in normalized_candidates:
+        return True
+
+    member = _member_for_user(store, user_row)
+    return bool(member and any(_member_matches_name(member, name) for name in name_candidates))
 
 
 def _validated_date_of_birth(value: str | None) -> str:
@@ -8361,6 +8391,68 @@ def _public_match_player_photos(store: dict[str, Any], match: dict[str, Any]) ->
     return photos
 
 
+def _public_match_replay_voice_gender(store: dict[str, Any], match: dict[str, Any]) -> str:
+    """Choose a replay voice without exposing individual players' profile genders."""
+    hints = " ".join(
+        str(value or "")
+        for value in (
+            match.get("match_gender"),
+            match.get("gender"),
+            match.get("match_type"),
+            match.get("club_name"),
+            match.get("opponent"),
+        )
+    )
+    if re.search(r"\b(women|womens|woman|female|girls|ladies)\b", hints, re.IGNORECASE):
+        return "female"
+    if re.search(r"\b(men|mens|man|male|boys)\b", hints, re.IGNORECASE):
+        return "male"
+
+    candidates: list[tuple[str, Any]] = []
+    lineups = match.get("lineups") if isinstance(match.get("lineups"), dict) else {}
+    for side, team in (("club", match.get("club_name")), ("opponent", match.get("opponent"))):
+        candidates.extend(
+            (name, team)
+            for name in lineups.get(side, []) or []
+            if isinstance(name, str) and name.strip()
+        )
+    scorebook = match.get("scorebook") if isinstance(match.get("scorebook"), dict) else {}
+    for innings in scorebook.get("innings", []) or []:
+        if not isinstance(innings, dict):
+            continue
+        batting_team = innings.get("batting_team")
+        bowling_team = innings.get("bowling_team")
+        for ball in innings.get("balls", []) or []:
+            if not isinstance(ball, dict):
+                continue
+            candidates.extend(
+                (ball.get(field), team)
+                for field, team in (
+                    ("striker", batting_team),
+                    ("non_striker", batting_team),
+                    ("new_batter", batting_team),
+                    ("wicket_player", batting_team),
+                    ("bowler", bowling_team),
+                    ("fielder", bowling_team),
+                )
+                if ball.get(field)
+            )
+
+    counts = {"Male": 0, "Female": 0}
+    seen: set[tuple[str, str]] = set()
+    for raw_name, team in candidates:
+        name = " ".join(str(raw_name or "").split())
+        key = (name.casefold(), str(team or "").casefold())
+        if not name or key in seen:
+            continue
+        seen.add(key)
+        member = _member_for_card_name(store, name, team)
+        gender = _normalize_gender((member or {}).get("gender", ""))
+        if gender in counts:
+            counts[gender] += 1
+    return "female" if counts["Female"] > counts["Male"] else "male"
+
+
 @app.get("/players/{player_key}")
 def public_player_page(player_key: str) -> FileResponse:
     return _page_response("player_public.html")
@@ -8703,7 +8795,7 @@ def public_match(
     request: Request,
     x_auth_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    """Public scorebook; player_photos maps teams to registered participant photo URLs for Highlights."""
+    """Public scorebook with team-mapped player_photos and aggregate replay_voice_gender; no individual genders."""
     logger.debug("Public scorecard requested. match_id=%s", match_id)
     store = load_store()
     fixture: dict[str, Any] | None = None
@@ -8755,6 +8847,7 @@ def public_match(
     match["can_delete_completed"] = can_delete_completed
     # Player names only, for "Yet to bat" on the public scorecard (README "Public scorecard (Oct 29 2026)").
     match["lineups"] = _public_lineups(lineups)
+    match["replay_voice_gender"] = _public_match_replay_voice_gender(store, match)
     match["player_keys"] = _lineup_player_keys(store, match, match["lineups"])
     # Names on the linked published card keep their player links even when the match has no lineup.
     for innings in (match.get("published_scorecard") or {}).get("innings") or []:
@@ -11831,135 +11924,119 @@ def signin(request: SignInRequest, response: Response) -> dict[str, Any]:
     password = (request.password or "").strip()
     player_name = (request.player_name or "").strip()
 
-    logger.debug("Sign in attempt. identifier=%s player=%s", identifier or "", player_name or "")
+    logger.debug(
+        "Sign in attempt. has_identifier=%s has_password=%s has_player_name=%s",
+        bool(identifier),
+        bool(password),
+        bool(player_name),
+    )
 
     identifier_phone_candidates = _auth_identifier_candidates(identifier) if identifier and "@" not in identifier else []
     identifier_email = identifier.lower() if "@" in identifier else ""
 
     with _auth_connection() as connection:
+        candidate_users: list[sqlite3.Row] = []
+        if identifier_phone_candidates:
+            mobile_clause = ", ".join("?" for _ in identifier_phone_candidates)
+            candidate_users = connection.execute(
+                f"""
+                SELECT * FROM app_users
+                WHERE mobile IN ({mobile_clause}) OR lower(email) = lower(?)
+                """,
+                (*identifier_phone_candidates, identifier_email or None),
+            ).fetchall()
+        elif identifier_email:
+            candidate_users = connection.execute(
+                """
+                SELECT * FROM app_users
+                WHERE lower(email) = lower(?)
+                """,
+                (identifier_email,),
+            ).fetchall()
+
         user_row = None
+        signin_method = ""
 
         if password:
             logger.debug("Trying password login.")
-
-            # Nov 20 2026: salted PBKDF2 passwords can't be looked up in SQL - the accounts with this mobile / email are
-            # read and the password is checked against each one (_signin_with_password)
-            if identifier_phone_candidates:
-                mobile_clause = ", ".join("?" for _ in identifier_phone_candidates)
-                candidates = connection.execute(
-                    f"""
-                    SELECT * FROM app_users
-                    WHERE (mobile IN ({mobile_clause}) OR lower(email) = lower(?))
-                    """,
-                    (*identifier_phone_candidates, identifier_email or None),
-                ).fetchall()
-            else:
-                candidates = connection.execute(
-                    """
-                    SELECT * FROM app_users
-                    WHERE lower(email) = lower(?)
-                    """,
-                    (identifier_email or None,),
-                ).fetchall()
-            user_row = _signin_with_password(connection, candidates, password)
+            user_row = _signin_with_password(connection, candidate_users, password)
 
             if user_row:
+                signin_method = "password"
                 logger.debug("Login done by %s. method=password user_id=%s", user_row["display_name"] or user_row["mobile"] or "user", user_row["id"])
 
-        if not user_row:
-            logger.debug("Trying direct user lookup.")
-
-            if identifier_phone_candidates:
-                mobile_clause = ", ".join("?" for _ in identifier_phone_candidates)
-                user_row = connection.execute(
-                    f"""
-                    SELECT * FROM app_users
-                    WHERE mobile IN ({mobile_clause}) OR lower(email) = lower(?)
-                    ORDER BY id
-                    LIMIT 1
-                    """,
-                    (*identifier_phone_candidates, identifier_email or None),
-                ).fetchone()
-            else:
-                user_row = connection.execute(
-                    """
-                    SELECT * FROM app_users
-                    WHERE lower(email) = lower(?)
-                    ORDER BY id
-                    LIMIT 1
-                    """,
-                    (identifier_email or None,),
-                ).fetchone()
-
-            if user_row:
-                logger.debug("Login done by %s. method=direct user_id=%s", user_row["display_name"] or user_row["mobile"] or "user", user_row["id"])
-
         if not user_row and player_name:
-            logger.debug("Falling back to player name lookup.")
-
             store = _safe_load_store_for_auth("signin.member_lookup")
-            resolved_name = resolve_member_name(store, player_name)
-            normalized_input = normalize_name(resolved_name)
-
-            member = next(
-                (
-                    m for m in store.get("members", [])
-                    if normalize_name(m.get("name")) == normalized_input
-                ),
-                None,
-            )
-
-            if member:
-                logger.debug("Member matched for sign in. member=%s", member.get("name") or "")
-
-                primary_club = _primary_club_for_member(store, member)
-
-                existing_user = connection.execute(
-                    """
-                    SELECT * FROM app_users
-                    WHERE member_id = ?
-                    ORDER BY id
-                    LIMIT 1
-                    """,
-                    (member.get("id", ""),),
-                ).fetchone()
-
-                if existing_user:
-                    logger.debug("Existing user reused for sign in. user_id=%s", existing_user["id"])
-                    user_row = existing_user
-
-                else:
-                    logger.debug("Creating user from matched member.")
-
-                    cursor = connection.execute(
-                        """
-                    INSERT INTO app_users (
-                          display_name, mobile, email, password_hash, role, member_id, player_id, primary_club_id, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            member.get("full_name") or member.get("name"),
-                            identifier_phone_candidates[0] if identifier_phone_candidates else None,
-                            identifier_email or None,
-                            _password_hash(secrets.token_urlsafe(24)),
-                            "player",
-                            member.get("id"),
-                            str(member.get("player_id") or ""),
-                            primary_club.get("id") if primary_club else None,
-                            now_iso(),
-                        ),
+            matching_users = [
+                candidate for candidate in candidate_users
+                if _signin_name_matches_user(store, candidate, player_name)
+            ]
+            if len(matching_users) == 1:
+                user_row = matching_users[0]
+                signin_method = "player_name"
+            elif not candidate_users:
+                resolved_name = resolve_member_name(store, player_name)
+                matching_members = [
+                    member for member in store.get("members", [])
+                    if (
+                        _member_matches_name(member, player_name)
+                        or _member_matches_name(member, resolved_name)
                     )
+                    and _auth_identifier_matches_member(identifier, member)
+                ]
 
-                    user_row = connection.execute(
-                        "SELECT * FROM app_users WHERE id = ?",
-                        (int(cursor.lastrowid),),
+                if len(matching_members) == 1:
+                    member = matching_members[0]
+                    logger.debug("Member matched for sign in using saved contact details.")
+                    primary_club = _primary_club_for_member(store, member)
+
+                    existing_user = connection.execute(
+                        """
+                        SELECT * FROM app_users
+                        WHERE member_id = ?
+                        ORDER BY id
+                        LIMIT 1
+                        """,
+                        (member.get("id", ""),),
                     ).fetchone()
+
+                    if existing_user:
+                        logger.debug("Existing user reused for sign in. user_id=%s", existing_user["id"])
+                        user_row = existing_user
+                    else:
+                        logger.debug("Creating user from matched member.")
+                        cursor = connection.execute(
+                            """
+                        INSERT INTO app_users (
+                              display_name, mobile, email, password_hash, role, member_id, player_id, primary_club_id, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                member.get("full_name") or member.get("name"),
+                                identifier_phone_candidates[0] if identifier_phone_candidates else None,
+                                identifier_email or None,
+                                _password_hash(secrets.token_urlsafe(24)),
+                                "player",
+                                member.get("id"),
+                                str(member.get("player_id") or ""),
+                                primary_club.get("id") if primary_club else None,
+                                now_iso(),
+                            ),
+                        )
+
+                        user_row = connection.execute(
+                            "SELECT * FROM app_users WHERE id = ?",
+                            (int(cursor.lastrowid),),
+                        ).fetchone()
+
+                    if user_row:
+                        signin_method = "player_name"
 
         if not user_row:
             logger.warning("Login failed.")
             raise HTTPException(
                 status_code=401,
-                detail="Invalid sign-in. Use mobile/email or player name."
+                detail="Invalid sign-in. Enter the mobile/email linked to your account and either its password or player name."
             )
 
         token = secrets.token_urlsafe(24)
@@ -11993,7 +12070,7 @@ def signin(request: SignInRequest, response: Response) -> dict[str, Any]:
         club_id=current_club_id or "",
         club_name="",
         details={
-            "method": "password" if password else ("direct" if identifier_phone_candidates or identifier_email else "member"),
+            "method": signin_method,
             "identifier": identifier,
             "player_name": player_name,
         },
@@ -12022,9 +12099,10 @@ def signin_quick_form(
     player_name: str = Form(default=""),
 ) -> HTMLResponse:
     logger.debug(
-        "Quick sign in started. identifier=%s player=%s",
-        identifier,
-        player_name
+        "Quick sign in started. has_identifier=%s has_password=%s has_player_name=%s",
+        bool(identifier.strip()),
+        bool(password),
+        bool(player_name.strip()),
     )
 
     try:
@@ -25853,8 +25931,9 @@ def _group_api_routes() -> None:
     app.openapi_schema = None
     app.description = (
         "CricketCanClubs API for the web site and the iOS / Android apps. Sign in with POST /api/auth/signin "
-        "(identifier = mobile or email, password) - the answer has \"token\". Send it as the header X-Auth-Token on "
-        "every call. Guide: MD/API.md in the code."
+        "(mobile or email plus either the account password or its linked player name) - the answer has \"token\". "
+        "An identifier alone cannot sign in. Send the token as the header X-Auth-Token on every call. "
+        "Guide: MD/API.md in the code."
     )
 
 

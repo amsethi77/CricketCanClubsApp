@@ -93,6 +93,12 @@ function finishSignin(data) {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!passwordInput.value.trim() && !playerNameInput.value.trim()) {
+    setStatus("Enter the player name linked to your account, or use your password. Mobile/email is required either way.", "warning");
+    playerNameInput.focus();
+    return;
+  }
+
   try {
     debug("Sign-in submitted.", {
       hasIdentifier: Boolean(identifierInput.value.trim()),
@@ -108,10 +114,10 @@ form.addEventListener("submit", async (event) => {
     finishSignin(data);
   } catch (error) {
     debug("Sign-in failed.", { error: error?.message || error });
-    // Not found by mobile/email alone: show the player name box so they can add their name and try again.
+    // A mobile/email is not enough by itself; offer the linked player-name option when no credential was entered.
     const quick = document.getElementById("signinQuick");
     if (quick && !passwordInput.value && !playerNameInput.value.trim()) {
-      setStatus("We couldn't find you yet. Add your name as your club saved it, then tap Sign in again.", "warning");
+      setStatus("Enter the player name linked to your account, or use your password. Mobile/email is required either way.", "warning");
       playerNameInput.focus();
       return;
     }

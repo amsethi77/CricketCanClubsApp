@@ -50,6 +50,54 @@ class PublicMatchReplayPhotoTests(unittest.TestCase):
             },
         })
 
+    def test_public_replay_voice_gender_uses_registered_player_profiles(self):
+        members = {
+            ("Batter", "Home"): {"gender": "Female"},
+            ("Runner", "Home"): {"gender": "Female"},
+            ("Bowler", "Away"): {"gender": "Female"},
+            ("Fielder", "Away"): {"gender": "Male"},
+        }
+        match = {
+            "club_name": "Home",
+            "opponent": "Away",
+            "match_type": "Friendly",
+            "lineups": {"club": ["Batter", "Runner"], "opponent": ["Bowler", "Fielder"]},
+        }
+
+        with patch.object(main, "_member_for_card_name", side_effect=lambda _store, name, team: members.get((name, team))):
+            gender = main._public_match_replay_voice_gender({}, match)
+
+        self.assertEqual(gender, "female")
+
+    def test_public_replay_voice_gender_uses_male_player_profiles(self):
+        members = {
+            ("Batter", "Home"): {"gender": "Male"},
+            ("Bowler", "Away"): {"gender": "Male"},
+        }
+        match = {
+            "club_name": "Home",
+            "opponent": "Away",
+            "match_type": "Friendly",
+            "lineups": {"club": ["Batter"], "opponent": ["Bowler"]},
+        }
+
+        with patch.object(main, "_member_for_card_name", side_effect=lambda _store, name, team: members.get((name, team))):
+            gender = main._public_match_replay_voice_gender({}, match)
+
+        self.assertEqual(gender, "male")
+
+    def test_public_replay_voice_gender_uses_women_match_hint_without_profiles(self):
+        match = {
+            "club_name": "Home Women",
+            "opponent": "Away",
+            "lineups": {"club": ["Batter"], "opponent": ["Bowler"]},
+        }
+
+        with patch.object(main, "_member_for_card_name", return_value=None):
+            gender = main._public_match_replay_voice_gender({}, match)
+
+        self.assertEqual(gender, "female")
+
 
 if __name__ == "__main__":
     unittest.main()

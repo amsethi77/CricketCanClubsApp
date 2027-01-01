@@ -26,8 +26,9 @@ https://cricketcanclubs-web.azurewebsites.net/docs), and **/openapi.json** for c
 
 ## How to call it
 
-1. Sign in: `POST /api/auth/signin` with `{"identifier": "<mobile or email>", "password": "..."}`. The answer has
-   `token`, the `user` (roles, club) and the clubs he can switch to.
+1. Sign in: `POST /api/auth/signin` with the account's `identifier` (mobile or email) and either `password` or
+   `player_name` (the name linked to that same account). An identifier alone is rejected. The answer has `token`,
+   the `user` (roles, club) and the clubs he can switch to.
 2. Send the token on every call as the header `X-Auth-Token: <token>`. A token stays valid until
    `POST /api/auth/signout` or until it is idle too long (then sign in again: the API answers 401).
 3. Switch club: `POST /api/auth/select-club` `{"club_id": "..."}` - club pages, stats and admin lists follow the

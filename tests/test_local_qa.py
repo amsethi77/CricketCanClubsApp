@@ -121,11 +121,37 @@ class LocalQATestCase(unittest.TestCase):
                 os.environ[key] = value
 
     def signin(self, identifier: str, player_name: str = "") -> dict:
+        password = ""
+        if not player_name:
+            phone_candidates = self.main._auth_identifier_candidates(identifier) if "@" not in identifier else []
+            email = identifier.lower() if "@" in identifier else ""
+            with self.main._auth_connection() as connection:
+                if phone_candidates:
+                    placeholders = ", ".join("?" for _ in phone_candidates)
+                    user_row = connection.execute(
+                        f"SELECT id FROM app_users WHERE mobile IN ({placeholders}) OR lower(email) = lower(?) ORDER BY id LIMIT 1",
+                        (*phone_candidates, email or None),
+                    ).fetchone()
+                elif email:
+                    user_row = connection.execute(
+                        "SELECT id FROM app_users WHERE lower(email) = lower(?) ORDER BY id LIMIT 1",
+                        (email,),
+                    ).fetchone()
+                else:
+                    user_row = None
+            if user_row:
+                password = "qa-test-password"
+                with self.main._auth_connection() as connection:
+                    connection.execute(
+                        "UPDATE app_users SET password_hash = ? WHERE id = ?",
+                        (self.main._password_hash(password), int(user_row["id"])),
+                    )
+
         response = self.client.post(
             "/api/auth/signin",
             json={
                 "identifier": identifier,
-                "password": "",
+                "password": password,
                 "player_name": player_name,
             },
         )
@@ -159,6 +185,85 @@ class LocalQATestCase(unittest.TestCase):
 
     def fixture_by_opponent(self, fixtures: list[dict], opponent: str) -> dict | None:
         return next((item for item in fixtures if item.get("opponent") == opponent), None)
+
+
+class SignInCredentialTests(LocalQATestCase):
+    def test_signin_requires_password_or_player_name_matching_the_identifier(self) -> None:
+        mobile = "14164508695"
+        mobile_candidates = self.main._auth_identifier_candidates(mobile)
+        placeholders = ", ".join("?" for _ in mobile_candidates)
+        with self.main._auth_connection() as connection:
+            account = connection.execute(
+                f"SELECT id FROM app_users WHERE mobile IN ({placeholders}) ORDER BY id LIMIT 1",
+                tuple(mobile_candidates),
+            ).fetchone()
+            self.assertIsNotNone(account, "expected the seeded superadmin account")
+            email = f"signin-credential-{time.perf_counter_ns()}@example.invalid"
+            password = "QaAuthPass928!"
+            connection.execute(
+                "UPDATE app_users SET email = ?, password_hash = ? WHERE id = ?",
+                (email, self.main._password_hash(password), int(account["id"])),
+            )
+
+        def attempt(identifier: str, password_value: str = "", player_name: str = ""):
+            return self.client.post(
+                "/api/auth/signin",
+                json={
+                    "identifier": identifier,
+                    "password": password_value,
+                    "player_name": player_name,
+                },
+            )
+
+        def session_count() -> int:
+            with self.main._auth_connection() as connection:
+                return int(connection.execute("SELECT COUNT(*) FROM app_auth_sessions").fetchone()[0])
+
+        before_rejected_attempts = session_count()
+        self.assertEqual(attempt(mobile).status_code, 401)
+        self.assertEqual(attempt(email).status_code, 401)
+        self.assertEqual(attempt(mobile, "wrong-password").status_code, 401)
+        self.assertEqual(attempt("00000000000000000000", player_name="Amit S").status_code, 401)
+        self.assertEqual(session_count(), before_rejected_attempts)
+        self.assertEqual(attempt(email, password).status_code, 200)
+        self.assertEqual(attempt(email, player_name="Amit S").status_code, 200)
+        self.assertEqual(attempt(mobile, player_name="Amit S").status_code, 200)
+        self.assertEqual(attempt(mobile, player_name="Different Person").status_code, 401)
+
+    def test_name_based_first_signin_requires_the_members_saved_contact(self) -> None:
+        member = {
+            "id": "qa-signin-contact-member",
+            "name": "QA Signin Contact Player",
+            "full_name": "QA Signin Contact Player",
+            "phone": "4165559901",
+            "email": "qa-signin-contact@example.invalid",
+            "aliases": [],
+            "player_id": "qa-signin-contact-player",
+            "club_memberships": [],
+        }
+        store = self.main.load_store()
+        store.setdefault("members", []).append(member)
+        self.main.save_store(store)
+
+        wrong_contact = self.client.post(
+            "/api/auth/signin",
+            json={"identifier": "00000000000000000000", "password": "", "player_name": member["name"]},
+        )
+        self.assertEqual(wrong_contact.status_code, 401, wrong_contact.text)
+        with self.main._auth_connection() as connection:
+            self.assertIsNone(
+                connection.execute("SELECT 1 FROM app_users WHERE member_id = ?", (member["id"],)).fetchone()
+            )
+
+        valid_contact = self.client.post(
+            "/api/auth/signin",
+            json={"identifier": member["phone"], "password": "", "player_name": member["name"]},
+        )
+        self.assertEqual(valid_contact.status_code, 200, valid_contact.text)
+        with self.main._auth_connection() as connection:
+            self.assertIsNotNone(
+                connection.execute("SELECT 1 FROM app_users WHERE member_id = ?", (member["id"],)).fetchone()
+            )
 
 
 class UnitQATests(LocalQATestCase):
