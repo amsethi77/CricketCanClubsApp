@@ -36,9 +36,11 @@
 /* live match page */
 .pm-ground { margin: 4px 0 12px; padding: 10px; border-radius: 18px; background: #0f172a; color: #e2e8f0; }
 .pm-ground-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 2px 8px; font: 700 13px Inter, system-ui, sans-serif; }
+.pm-reel-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .pm-ground-note { margin: 8px 2px 0; font: 500 12px/1.35 Inter, system-ui, sans-serif; color: #cbd5e1; text-align: center; }
 .pm-app .pm-ground-btn { min-height: 0 !important; padding: 5px 12px !important; border-radius: 999px !important; border: 1px solid rgba(255,255,255,.4) !important;
   background: rgba(255,255,255,.1) !important; color: #fff !important; font: 700 12px Inter, system-ui, sans-serif !important; box-shadow: none !important; cursor: pointer; }
+.pm-app .pm-ground-btn:disabled { cursor: not-allowed; opacity: .55; }
 .pm-reel-caption { margin: 8px 2px 0; text-align: center; font: 600 14px/1.35 Inter, system-ui, sans-serif; color: #fff; min-height: 2.7em; }
 .pm-reel-caption small { display: block; font-weight: 500; color: #cbd5e1; font-size: 12px; }
 .pm-stage { display: grid; gap: 0; }

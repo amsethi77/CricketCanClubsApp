@@ -1,0 +1,81 @@
+/* CSS perspective scene used only by the finished-match Highlights reel. */
+.cc3d-replay { position: relative; width: 100%; aspect-ratio: 16 / 10; min-height: 220px; overflow: hidden; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; isolation: isolate; perspective: 850px; background: radial-gradient(ellipse at 50% 25%, #31445d 0, #17283b 58%, #0b1524 100%); color: #fff; }
+.cc3d-scorebug { position: absolute; z-index: 20; top: 9px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; font: 700 11px/1.2 Inter, system-ui, sans-serif; text-shadow: 0 1px 4px #0b1524; }
+.cc3d-scorebug span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cbd5e1; }
+.cc3d-scorebug b { flex: 0 0 auto; padding: 5px 9px; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; background: rgba(15,23,42,.72); font-size: 12px; }
+.cc3d-world { position: absolute; inset: 13% 4% 8%; transform-style: preserve-3d; transform: rotateX(8deg); }
+.cc3d-stands { position: absolute; inset: 0 1% 0; border: 16px solid #334155; border-radius: 50%; background: repeating-conic-gradient(from -8deg at 50% 50%, #475569 0deg 4deg, #26384e 4deg 8deg); box-shadow: 0 0 0 4px #1e293b, 0 11px 25px rgba(0,0,0,.6); }
+.cc3d-field { position: absolute; inset: 11% 7% 1%; overflow: hidden; border: 3px solid #dbeafe; border-radius: 50%; background: repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 8%,transparent 8% 16%),radial-gradient(ellipse at 50% 48%, #75aa52 0, #478546 48%, #27633e 100%); box-shadow: inset 0 12px 20px rgba(255,255,255,.19), inset 0 -18px 26px rgba(6,35,20,.36), 0 7px 0 #132b21; transform: translateZ(8px); }
+.cc3d-field::before, .cc3d-field::after { position: absolute; content: ""; border: 1px solid rgba(255,255,255,.28); border-radius: 50%; }
+.cc3d-field::before { inset: 14%; }
+.cc3d-field::after { inset: 27%; border-style: dashed; }
+.cc3d-field i { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: rgba(255,255,255,.18); }
+.cc3d-field i + i { top: 10%; bottom: 10%; left: 25%; opacity: .45; transform: rotate(30deg); }
+.cc3d-pitch { position: absolute; z-index: 2; top: 31%; bottom: 27%; left: 46.25%; width: 7.5%; overflow: hidden; border: 2px solid rgba(255,255,255,.58); border-radius: 5px; background: repeating-linear-gradient(0deg,rgba(123,82,37,.08) 0 4%,transparent 4% 8%),linear-gradient(90deg,#c9ad7b,#f1dfb8 42%,#c9ad7b); box-shadow: 2px 7px 0 rgba(35,28,17,.3), inset 0 0 10px rgba(255,255,255,.72); transform: translateZ(15px) rotateX(12deg); }
+.cc3d-pitch::before { position: absolute; inset: 0 34%; border-right: 1px solid rgba(117,83,44,.2); border-left: 1px solid rgba(117,83,44,.2); content: ""; }
+.cc3d-crease { position: absolute; z-index: 3; left: 42%; width: 16%; border-top: 2px solid rgba(255,255,255,.88); transform: translateZ(18px); }
+.cc3d-crease-top { top: 35%; }.cc3d-crease-bottom { bottom: 31%; }
+.cc3d-player-layer { position: absolute; z-index: 5; inset: 0; transform: translateZ(24px); transform-style: preserve-3d; }
+.cc3d-stumps { position: absolute; z-index: 12; left: 50%; display: flex; gap: 2px; height: 18px; transform: translateX(-50%) translateZ(32px); }
+.cc3d-stumps-top { top: 35%; }.cc3d-stumps-bottom { bottom: 26%; }
+.cc3d-stumps i { width: 3px; border-radius: 2px; background: linear-gradient(90deg,#fff,#fff6d8 55%,#d6c9a5); box-shadow: 1px 1px 0 #7c5a2a, 0 0 5px rgba(255,255,255,.75); }
+.cc3d-stumps::after { position: absolute; z-index: 2; top: -2px; left: -2px; right: -2px; display: block; height: 2px; border-radius: 2px; background: #fff6d8; box-shadow: 0 0 5px rgba(255,255,255,.75); content: ""; }
+.cc3d-athlete { position: absolute; width: clamp(30px, 7vw, 44px); height: 60px; transform: translate(-50%,-50%); transform-style: preserve-3d; }
+.cc3d-athlete.cc3d-bowler { transform: translate(-50%,-50%) scale(.72); }
+.cc3d-athlete.cc3d-fielder { width: 32px; height: 52px; transform: translate(-50%,-50%) scale(.64); }
+.cc3d-athlete.cc3d-keeper { transform: translate(-50%,-50%) scale(.78); }
+.cc3d-shadow { position: absolute; left: 4px; right: -2px; bottom: 10px; height: 10px; border-radius: 50%; background: rgba(7,20,13,.52); filter: blur(3px); transform: rotateX(55deg); }
+.cc3d-figure { position: absolute; inset: 0 3px 12px; transform-style: preserve-3d; }
+.cc3d-head { position: absolute; z-index: 4; top: 1px; left: 10px; width: 21px; height: 21px; overflow: hidden; border: 2px solid #f8dba2; border-radius: 50%; background: linear-gradient(145deg,#f6d59c,#a96c3e); box-shadow: 2px 3px 0 rgba(0,0,0,.35); }
+.cc3d-head img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cc3d-head i { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 800 8px/1 Inter, system-ui, sans-serif; text-shadow: 0 1px 2px #172033; }
+.cc3d-head.has-photo i { opacity: 0; }
+.cc3d-torso { position: absolute; top: 20px; left: 8px; width: 25px; height: 24px; border: 1px solid rgba(255,255,255,.55); border-radius: 9px 9px 6px 6px; background: linear-gradient(110deg,rgba(255,255,255,.34),transparent 38%),var(--kit); box-shadow: 3px 3px 0 rgba(0,0,0,.3); transform: rotateX(-8deg); }
+.cc3d-arm { position: absolute; z-index: 2; top: 23px; width: 7px; height: 21px; border: 1px solid rgba(255,255,255,.26); border-radius: 5px; background: var(--kit); transform-origin: 50% 5px; }
+.cc3d-arm-left { left: 5px; transform: rotate(18deg); }.cc3d-arm-right { right: 3px; transform: rotate(-20deg); }
+.cc3d-leg { position: absolute; top: 40px; width: 8px; height: 17px; border-radius: 4px; background: linear-gradient(90deg,#f8fafc,#cbd5e1); box-shadow: 2px 2px 0 rgba(0,0,0,.26); }
+.cc3d-leg-left { left: 10px; transform: rotate(5deg); }.cc3d-leg-right { right: 7px; transform: rotate(-8deg); }
+.cc3d-bat { position: absolute; z-index: 4; top: 26px; right: -3px; width: 4px; height: 33px; border: 1px solid #f4cf8a; border-radius: 2px 2px 1px 1px; background: linear-gradient(90deg,#8b5a28,#ecc98c 45%,#8b5a28); box-shadow: 2px 2px 0 rgba(0,0,0,.25); transform: rotate(-22deg); }
+.cc3d-player-label { position: absolute; top: 58px; left: 50%; max-width: 88px; overflow: hidden; padding: 2px 5px; border: 1px solid rgba(255,255,255,.18); border-radius: 99px; background: rgba(15,23,42,.78); color: #fff; font: 700 8px/1.2 Inter, system-ui, sans-serif; text-overflow: ellipsis; white-space: nowrap; transform: translateX(-50%); }
+.cc3d-ball { position: absolute; z-index: 12; top: 36%; left: 50%; display: grid; width: 30px; height: 30px; place-items: center; border: 1.5px solid rgba(255,255,255,.95); border-radius: 50%; background: radial-gradient(circle at 32% 25%,#fb7185,#e11d48 58%,#9f1239); color: #fff; font: 1000 11px/1 Inter, system-ui, sans-serif; text-shadow: 0 1px 3px rgba(76,5,25,.8); box-shadow: 0 0 0 3px rgba(225,29,72,.22), 0 5px 12px rgba(76,5,25,.5); transform: translate(-50%,-50%); }
+.cc3d-ball::after { position: absolute; inset: -4px; border: 2px solid rgba(251,113,133,.8); border-radius: inherit; content: ""; pointer-events: none; animation: cc3d-ball-ring .9s ease-out both; }
+.cc3d-ball-value { position: relative; z-index: 1; max-width: 100%; overflow: hidden; font: inherit; text-overflow: clip; white-space: nowrap; }
+.cc3d-ball-value.is-pending { opacity: 0; }
+.cc3d-ball-shadow { position: absolute; z-index: 8; width: 18px; height: 7px; border-radius: 50%; background: rgba(10,23,11,.48); filter: blur(3px); transform: translate(-50%,-50%); }
+.cc3d-fielder .cc3d-head { border-color: #e2e8f0; }
+.cc3d-keeper .cc3d-head { border-color: #bfdbfe; }
+.cc3d-batter .cc3d-head { box-shadow: 0 0 0 2px rgba(15,23,42,.45), 2px 3px 0 rgba(0,0,0,.35); }
+.cc3d-batter .cc3d-head::after { position: absolute; z-index: 2; top: 5px; left: 1px; width: 17px; height: 2px; border-radius: 50%; background: #1e293b; content: ""; }
+.cc3d-torso::before { position: absolute; top: -1px; left: 8px; width: 8px; height: 7px; border-right: 2px solid rgba(255,255,255,.8); border-left: 2px solid rgba(255,255,255,.8); content: ""; }
+.cc3d-torso::after { position: absolute; top: 8px; left: 11px; width: 2px; height: 13px; border-radius: 2px; background: rgba(255,255,255,.45); content: ""; }
+.cc3d-leg { transform-origin: 50% 2px; }
+.cc3d-bat { transform-origin: 50% 5px; }
+.cc3d-athlete.is-involved { filter: drop-shadow(0 0 7px rgba(254,240,138,.85)); }
+.cc3d-athlete.is-involved .cc3d-player-label { border-color: #fde68a; background: rgba(15,23,42,.94); }
+.cc3d-athlete.is-dismissed .cc3d-head { box-shadow: 0 0 0 3px rgba(248,113,113,.75), 2px 3px 0 rgba(0,0,0,.35); }
+.cc3d-ball.is-rolling { box-shadow: 0 0 0 3px rgba(225,29,72,.22), 0 5px 12px rgba(76,5,25,.5); }
+.cc3d-ball.is-airborne { box-shadow: 0 0 16px 8px rgba(248,113,113,.72); }
+.cc3d-stumps.is-breaking::after { animation: cc3d-bail-break .6s var(--cc3d-break-delay,0ms) ease-out both; }
+.cc3d-stumps.is-broken::after { transform: translate(5px,-5px) rotate(24deg); }
+.cc3d-stumps.is-broken i:nth-child(1) { transform: translate(-5px,-8px) rotate(-28deg); }
+.cc3d-stumps.is-broken i:nth-child(2) { transform: translate(8px,-9px) rotate(38deg); }
+.cc3d-stumps.is-broken i:nth-child(3) { transform: translate(6px,-9px) rotate(-28deg); }
+@keyframes cc3d-bail-break { 0% { transform: translate(0,0) rotate(0); } 100% { transform: translate(5px,-5px) rotate(24deg); } }
+@keyframes cc3d-ball-ring { 0% { opacity: .85; transform: scale(.7); } 100% { opacity: 0; transform: scale(1.8); } }
+.cc3d-scene-foot { position: absolute; z-index: 20; bottom: 7px; left: 10px; right: 10px; overflow: hidden; color: #cbd5e1; font: 600 10px/1.2 Inter, system-ui, sans-serif; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.cc3d-empty-message { position: absolute; z-index: 8; top: 49%; left: 50%; width: 70%; color: rgba(255,255,255,.78); font: 800 clamp(14px,3.5vw,21px)/1.2 Inter, system-ui, sans-serif; text-align: center; text-shadow: 0 2px 4px #17351c; transform: translate(-50%,-50%); }
+.cc3d-world.is-four .cc3d-field { box-shadow: inset 0 12px 20px rgba(255,255,255,.19), inset 0 -18px 26px rgba(6,35,20,.36), 0 0 17px #38bdf8, 0 7px 0 #132b21; }
+.cc3d-world.is-six .cc3d-field { box-shadow: inset 0 12px 20px rgba(255,255,255,.19), inset 0 -18px 26px rgba(6,35,20,.36), 0 0 18px #c084fc, 0 7px 0 #132b21; }
+.cc3d-stumps.is-breaking, .cc3d-stumps.is-broken { filter: drop-shadow(0 0 8px #fb7185); }
+@media (max-width: 480px) {
+  .cc3d-replay { min-height: 205px; }
+  .cc3d-stands { border-width: 12px; }
+  .cc3d-athlete { width: 34px; }
+  .cc3d-athlete.cc3d-fielder { width: 30px; transform: translate(-50%,-50%) scale(.58); }
+  .cc3d-player-label { max-width: 72px; font-size: 7px; }
+  .cc3d-ball { width: 28px; height: 28px; font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cc3d-replay *, .cc3d-replay *::before, .cc3d-replay *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  .cc3d-ball::after { animation: none !important; }
+}

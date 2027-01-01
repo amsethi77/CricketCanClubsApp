@@ -589,11 +589,15 @@ Use:
 * live pulse indicators
 * smooth card hover effects
 * realtime ticker updates
+* optional, user-started highlights replay with lightweight CSS perspective; use player photos when available, initials otherwise, show three wickets at each end and switch ends each over, show nine fielders plus the bowler and wicketkeeper, keep striker and non-striker on opposite sides of their stumps, run the bowler to the crease and release beside the wicket, move a bowled batter clear of broken stumps, keep the moving ball plain until batter contact then reveal its compact score/event label instead of a fixed right-side badge, omit repeated team names per ball, and honor reduced-motion preferences
+* Replay a four as a ground roll to the rope, a six as an aerial ball over the rope, and singles/doubles/triples with both batters running between wickets. Use separate bowled, caught, LBW, run-out, stumping and hit-wicket paths; prefer the fielder named on the ball record and make no claim about unsaved field positions.
+* Prefer a named masculine English browser voice for optional narration when available; leave speech off until the viewer starts it and cancel it on Stop.
 
 Avoid:
 
 * heavy animations
 * distracting motion
+* autoplaying speech or replay motion; spoken highlights must be opt-in and stoppable
 
 ---
 

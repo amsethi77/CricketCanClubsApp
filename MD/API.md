@@ -215,7 +215,7 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | POST | `/api/matches/{match_id}/scorecard` | Update Scorecard |
 | GET | `/api/public/live-matches` | Public Live Matches |
 | GET | `/api/public/live-page` | Public Live Page |
-| GET | `/api/public/match/{match_id}` | Public Match |
+| GET | `/api/public/match/{match_id}` | Public scorebook; player_photos maps teams to registered participant photo URLs for Highlights. |
 | GET | `/api/public/match/{match_id}/scorecard.pdf` | Public Match Scorecard Pdf |
 | GET | `/api/quick-score/fixtures` | Quick Score Fixtures |
 | POST | `/api/quick-score/start` | Create a fixture for today so scoring can start straight away. |

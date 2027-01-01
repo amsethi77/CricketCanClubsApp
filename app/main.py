@@ -8310,6 +8310,57 @@ def _find_member_by_key(store: dict[str, Any], key: str) -> dict[str, Any] | Non
     )
 
 
+def _public_match_player_photos(store: dict[str, Any], match: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """Photo URLs for registered players shown in the public match replay."""
+    candidates: list[tuple[str, Any]] = []
+    lineups = match.get("lineups") if isinstance(match.get("lineups"), dict) else {}
+    for side, team in (("club", match.get("club_name")), ("opponent", match.get("opponent"))):
+        candidates.extend(
+            (name, team)
+            for name in lineups.get(side, []) or []
+            if isinstance(name, str) and name.strip()
+        )
+
+    scorebook = match.get("scorebook") if isinstance(match.get("scorebook"), dict) else {}
+    for innings in scorebook.get("innings", []) or []:
+        if not isinstance(innings, dict):
+            continue
+        batting_team = innings.get("batting_team")
+        bowling_team = innings.get("bowling_team")
+        for ball in innings.get("balls", []) or []:
+            if not isinstance(ball, dict):
+                continue
+            candidates.extend(
+                (ball.get(field), team)
+                for field, team in (
+                    ("striker", batting_team),
+                    ("non_striker", batting_team),
+                    ("new_batter", batting_team),
+                    ("wicket_player", batting_team),
+                    ("bowler", bowling_team),
+                    ("fielder", bowling_team),
+                )
+                if ball.get(field)
+            )
+
+    photos: dict[str, dict[str, str]] = {}
+    seen: set[tuple[str, str]] = set()
+    for raw_name, team in candidates:
+        name = " ".join(str(raw_name or "").split())
+        key = (name.casefold(), str(team or "").casefold())
+        if not name or key in seen:
+            continue
+        seen.add(key)
+        member = _member_for_card_name(store, name, team)
+        if not member:
+            continue
+        url = str(member.get("picture_url") or "").strip()
+        if url.startswith(("https://", "http://", "/")):
+            team_name = str(team or "").strip()
+            photos.setdefault(team_name, {}).setdefault(name, url)
+    return photos
+
+
 @app.get("/players/{player_key}")
 def public_player_page(player_key: str) -> FileResponse:
     return _page_response("player_public.html")
@@ -8652,6 +8703,7 @@ def public_match(
     request: Request,
     x_auth_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
+    """Public scorebook; player_photos maps teams to registered participant photo URLs for Highlights."""
     logger.debug("Public scorecard requested. match_id=%s", match_id)
     store = load_store()
     fixture: dict[str, Any] | None = None
@@ -8715,6 +8767,7 @@ def public_match(
                 member = _member_for_card_name(store, row.get("name"), team)
                 if member and _member_public_key(member):
                     match["player_keys"].setdefault(str(row["name"]), _member_public_key(member))
+    match["player_photos"] = _public_match_player_photos(store, match)
     # Nov 16 2026: playing role icon next to each name (C / VC / WK come from match.lineups.roles)
     match["player_roles"] = {}
     # same rule as uploaded cards (Nov 17 2026, Amit: "it has to be consistent for the live scoring as well as for the

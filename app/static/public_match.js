@@ -850,18 +850,24 @@
     return true;
   }
 
-  // ---------- Dec 29 2026: animated ground (cc_ground.js), worm chart, highlights reel ----------
+  // ---------- Dec 29 2026: live 2D ground, worm chart; Highlights use a separate 3D-style scene ----------
   let ground = null;
+  let highlightScene = null;
   let groundBusyUntil = 0;
   const groundOk = () => Boolean(window.ccGround);
+  const highlightSceneOk = () => Boolean(window.ccHighlights3d);
   function groundSlot(mode) {
-    if (!groundOk()) return "";
+    if (mode === "reel" && !groundOk() && !highlightSceneOk()) return "";
+    if (mode !== "reel" && !groundOk()) return "";
     if (mode === "reel") {
       return `<div class="pm-ground pm-reel" data-ground-slot="reel">
-          <div class="pm-ground-head"><span>🎬 Animated highlights</span>
-            <button type="button" class="pm-ground-btn" data-reel aria-pressed="${reel.playing}">${reel.playing ? "⏹ Stop" : reel.index > 0 ? "▶ Play again" : "▶ Play highlights"}</button></div>
+          <div class="pm-ground-head"><span>🎬 3D highlights</span>
+            <div class="pm-reel-controls">
+              <button type="button" class="pm-ground-btn" data-reel-voice title="Prefers a male English voice when your browser offers one" aria-pressed="${reel.narration}" ${reel.voiceAvailable ? "" : "disabled"}>${reel.voiceAvailable ? reel.narration ? "🔊 Narration on" : "🔈 Narration off" : "Narration unavailable"}</button>
+              <button type="button" class="pm-ground-btn" data-reel aria-pressed="${reel.playing}">${reel.playing ? "⏹ Stop" : reel.index > 0 ? "▶ Play again" : "▶ Play highlights"}</button>
+            </div></div>
           <div data-ground-mount></div>
-          <p class="pm-reel-caption" data-reel-caption role="status" aria-live="polite">${reel.caption || "Tap Play to watch every highlight on the ground, one after another."}</p>
+          <p class="pm-reel-caption" data-reel-caption role="status" aria-live="polite">${reel.caption || "Tap Play to watch the highlights unfold. Turn on narration for spoken commentary."}</p>
         </div>`;
     }
     return `<div class="pm-ground" data-ground-slot="live">
@@ -883,10 +889,16 @@
   // after every redraw: put the (one, kept) ground back in its place, without stopping a ball that is playing
   function mountGround() {
     const mount = root && root.querySelector("[data-ground-mount]");
-    if (!mount || !groundOk()) return;
+    if (!mount) return;
+    const slot = mount.closest("[data-ground-slot]")?.dataset.groundSlot;
+    if (slot === "reel" && highlightSceneOk()) {
+      if (!highlightScene) highlightScene = window.ccHighlights3d.create();
+      mount.appendChild(highlightScene.el);
+      return;
+    }
+    if (!groundOk()) return;
     if (!ground) ground = window.ccGround.create();
     mount.appendChild(ground.el);
-    const slot = mount.closest("[data-ground-slot]")?.dataset.groundSlot;
     if (slot === "live") {
       if (Date.now() >= groundBusyUntil && cardEntry) ground.show(cardEntry.ball, ballCardFor(cardEntry)?.big || "");
       setGroundNote(cardEntry && cardEntry.ball);
@@ -948,7 +960,21 @@
   }
 
   // Highlights reel: the (filtered) highlights replayed on the ground one after another.
-  const reel = { playing: false, index: 0, timer: null, caption: "", list: [] };
+  const reel = {
+    playing: false,
+    index: 0,
+    timer: null,
+    animationTimer: null,
+    voiceFallbackTimer: null,
+    caption: "",
+    list: [],
+    current: null,
+    narration: false,
+    voiceAvailable: Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance),
+    voiceId: 0,
+    animationDone: false,
+    voiceDone: true,
+  };
   const plainText = (html) => String(html).replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   function reelWord(it) {
     if (it.type === "wicket") return "OUT!";
@@ -966,9 +992,55 @@
       if (last && last.b === it.b) {
         last.texts.push(it.text);
         if (it.type === "wicket" || (it.type === "milestone" && last.type !== "wicket")) last.word = reelWord(it);
-      } else out.push({ b: it.b, team: it.team, ball: it.ball, at: it.at, texts: [it.text], type: it.type, word: reelWord(it) });
+      } else out.push({ b: it.b, inn: it.inn, team: it.team, ball: it.ball, at: it.at, texts: [it.text], type: it.type, word: reelWord(it) });
     });
     return out;
+  }
+  function cancelReelSpeech() {
+    reel.voiceId += 1;
+    clearTimeout(reel.voiceFallbackTimer);
+    reel.voiceFallbackTimer = null;
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+  }
+  function maleReelVoice() {
+    if (!window.speechSynthesis) return null;
+    const voices = window.speechSynthesis.getVoices();
+    const english = voices.filter((voice) => /^en([_-]|$)/i.test(voice.lang || ""));
+    const masculineName = /\b(male|david|daniel|james|alex|guy|fred|mark|george|richard|ryan|matthew|thomas|oliver|aaron|jason|lee|gordon|rishi)\b/i;
+    return english.find((voice) => masculineName.test(`${voice.name} ${voice.voiceURI}`)) || null;
+  }
+  function maybeScheduleReelNext() {
+    if (!reel.playing || !reel.animationDone || !reel.voiceDone || reel.timer) return;
+    reel.timer = setTimeout(reelStep, 250);
+  }
+  function speakReelHighlight(it) {
+    if (!reel.narration || !reel.voiceAvailable || !it) {
+      reel.voiceDone = true;
+      maybeScheduleReelNext();
+      return;
+    }
+    const lines = it.texts.map(plainText).filter(Boolean);
+    const text = [...lines, `Score ${it.at}.`].filter(Boolean).join(". ");
+    const voiceId = ++reel.voiceId;
+    const utterance = new window.SpeechSynthesisUtterance(text);
+    utterance.rate = 1;
+    const voice = maleReelVoice();
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+    }
+    const finish = () => {
+      if (voiceId !== reel.voiceId) return;
+      clearTimeout(reel.voiceFallbackTimer);
+      reel.voiceFallbackTimer = null;
+      reel.voiceDone = true;
+      maybeScheduleReelNext();
+    };
+    utterance.onend = finish;
+    utterance.onerror = finish;
+    reel.voiceDone = false;
+    window.speechSynthesis.speak(utterance);
+    reel.voiceFallbackTimer = setTimeout(finish, 15000);
   }
   function paintReel() {
     const cap = root && root.querySelector("[data-reel-caption]");
@@ -978,32 +1050,67 @@
       btn.textContent = reel.playing ? "⏹ Stop" : reel.index > 0 ? "▶ Play again" : "▶ Play highlights";
       btn.setAttribute("aria-pressed", String(reel.playing));
     }
+    const voiceBtn = root && root.querySelector("[data-reel-voice]");
+    if (voiceBtn) {
+      voiceBtn.textContent = reel.voiceAvailable ? reel.narration ? "🔊 Narration on" : "🔈 Narration off" : "Narration unavailable";
+      voiceBtn.setAttribute("aria-pressed", String(reel.narration));
+    }
   }
   function reelStep() {
     reel.timer = null;
     if (!reel.playing) return;
     const it = reel.list[reel.index];
-    if (!it || !ground || !root.contains(ground.el)) {
+    if (!it || (highlightScene ? !root.contains(highlightScene.el) : !ground || !root.contains(ground.el))) {
       reel.playing = false;
+      cancelReelSpeech();
       reel.caption = it ? reel.caption : `That's all ${reel.list.length} highlight${reel.list.length === 1 ? "" : "s"}. ${esc(lastData?.result || "")}`;
+      reel.current = null;
       paintReel();
       return;
     }
-    const ms = ground.play(it.b, it.word);
-    groundBusyUntil = Date.now() + ms;
-    reel.caption = `${it.texts.join(" · ")}<small>${esc(it.team)} · ball ${esc(it.ball)} · ${esc(it.at)} · ${reel.index + 1} of ${reel.list.length}${window.ccGround.spotFor(it.b) && !window.ccGround.spotFor(it.b).marked ? " · direction is a guess" : ""}</small>`;
+    reel.current = it;
+    let ms;
+    let spot = null;
+    if (highlightScene) {
+      const bowlingTeam = it.inn?.bowling_team || "";
+      const bowlingSide = same(bowlingTeam, lastData?.club_name) ? "club" : "opponent";
+      const bowlingLineup = Array.isArray(lastData?.lineups?.[bowlingSide]) ? lastData.lineups[bowlingSide] : [];
+      const bowlingRoles = lastData?.lineups?.roles?.[bowlingSide] || {};
+      const wicketKeeper = bowlingRoles.keeper || bowlingLineup.find((name) => same(lastData?.player_roles?.[name], "Wicket keeper")) || "";
+      ms = highlightScene.play(it, {
+        photos: lastData?.player_photos || {},
+        battingTeam: it.inn?.batting_team || it.team,
+        bowlingTeam,
+        wicketKeeper,
+        fielders: bowlingLineup.filter((name) => typeof name === "string" && name.trim() && !same(name, it.b?.bowler) && !same(name, wicketKeeper)),
+      });
+      spot = window.ccGround?.spotFor(it.b) || null;
+    } else {
+      ms = ground.play(it.b, it.word);
+      groundBusyUntil = Date.now() + ms;
+      spot = window.ccGround.spotFor(it.b);
+    }
+    const direction = spot && !spot.marked ? " · direction is a guess" : "";
+    reel.caption = `${it.texts.join(" · ")}<small>Ball ${esc(it.ball)} · ${esc(it.at)} · ${reel.index + 1} of ${reel.list.length}${direction}</small>`;
     paintReel();
     reel.index += 1;
-    reel.timer = setTimeout(reelStep, Math.max(1800, ms + 500));
+    reel.animationDone = false;
+    reel.voiceDone = !reel.narration;
+    clearTimeout(reel.animationTimer);
+    reel.animationTimer = setTimeout(() => {
+      reel.animationTimer = null;
+      reel.animationDone = true;
+      maybeScheduleReelNext();
+    }, Math.max(1800, ms + 500));
+    if (reel.narration) speakReelHighlight(it);
   }
   function toggleReel() {
     if (reel.playing) {
-      reel.playing = false;
-      clearTimeout(reel.timer);
-      reel.timer = null;
+      stopReel();
       reel.caption = "Stopped. Tap Play to watch again from the start.";
       reel.index = 1;
       groundBusyUntil = 0;
+      if (highlightScene) highlightScene.clear();
       paintReel();
       return;
     }
@@ -1012,15 +1119,32 @@
     reel.playing = true;
     reel.index = 0;
     const box = root.querySelector(".pm-reel");
-    if (box && box.getBoundingClientRect().bottom > window.innerHeight) box.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+    if (box) {
+      const stickyHead = root.querySelector(".pm-head");
+      const stickyBottom = stickyHead ? stickyHead.getBoundingClientRect().bottom : 0;
+      const boxRect = box.getBoundingClientRect();
+      if (boxRect.bottom > window.innerHeight || boxRect.top < stickyBottom + 12) {
+        window.scrollTo({
+          top: Math.max(0, window.scrollY + boxRect.top - stickyBottom - 16),
+          behavior: reducedMotion() ? "auto" : "smooth",
+        });
+      }
+    }
     reelStep();
   }
   function stopReel() {
     clearTimeout(reel.timer);
+    clearTimeout(reel.animationTimer);
     reel.timer = null;
+    reel.animationTimer = null;
+    reel.animationDone = false;
+    reel.voiceDone = true;
+    cancelReelSpeech();
     reel.playing = false;
     reel.index = 0;
+    reel.current = null;
     reel.caption = "";
+    if (highlightScene) highlightScene.clear();
   }
 
   // ---------- Dec 28 2026: Highlights tab (finished matches) ----------
@@ -1159,6 +1283,20 @@
     }
     if (event.target.closest("[data-reel]")) {
       toggleReel();
+      return;
+    }
+    if (event.target.closest("[data-reel-voice]")) {
+      reel.narration = !reel.narration;
+      if (reel.narration && reel.playing && reel.current) {
+        clearTimeout(reel.timer);
+        reel.timer = null;
+        speakReelHighlight(reel.current);
+      } else if (!reel.narration) {
+        cancelReelSpeech();
+        reel.voiceDone = true;
+        maybeScheduleReelNext();
+      }
+      paintReel();
       return;
     }
     const filter = event.target.closest("[data-hl-filter]");
