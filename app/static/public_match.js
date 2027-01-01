@@ -1100,14 +1100,22 @@
   function isEnglishVoice(voice) {
     return /^en([_-]|$)/i.test(String(voice && voice.lang || ""));
   }
+  function isUSEnglishVoice(voice) {
+    return /^en[-_]US$/i.test(String(voice && voice.lang || ""));
+  }
   function matchReelVoice() {
     if (!window.speechSynthesis) return null;
     const voices = window.speechSynthesis.getVoices();
     const english = voices.filter(isEnglishVoice);
+    const usEnglish = english.filter(isUSEnglishVoice);
     const voiceHints = replayVoiceGender() === "female"
       ? /\b(female|zira|samantha|victoria|karen|susan|hazel|aria|jenny|eva|sara|julia|emma|olivia|tessa|moira|fiona)\b/i
       : /\b(male|david|daniel|james|alex|guy|fred|mark|george|richard|ryan|matthew|thomas|oliver|aaron|jason|lee|gordon|rishi)\b/i;
-    return english.find((voice) => voiceHints.test(`${voice.name} ${voice.voiceURI}`)) || english[0] || null;
+    return usEnglish.find((voice) => voiceHints.test(`${voice.name} ${voice.voiceURI}`))
+      || english.find((voice) => voiceHints.test(`${voice.name} ${voice.voiceURI}`))
+      || usEnglish[0]
+      || english[0]
+      || null;
   }
   function waitForMatchReelVoice() {
     if (!window.speechSynthesis) return Promise.resolve(null);
