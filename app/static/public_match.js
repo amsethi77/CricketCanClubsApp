@@ -858,14 +858,18 @@
     cardEntry = next;
     paintCard();
     beep(ballClass(next.ball));
-    let wait = reducedMotion() ? 600 : CARD_MS;
+    let ballAnimationMs = reducedMotion() ? 600 : CARD_MS;
+    let wait = ballAnimationMs;
     if (groundOnLive()) {
       // Dec 29 2026: the ground plays the same ball; the next one waits until it has finished
       const ms = ground.play(next.ball, ballCardFor(next)?.big || "");
       groundBusyUntil = Date.now() + ms;
+      ballAnimationMs = ms;
       setGroundNote(next.ball);
       wait = Math.max(wait, ms + 200);
     }
+    liveBallReadyAt.set(next.ball, Date.now() + ballAnimationMs);
+    playNextCelebration();
     if (cardQueue.length) cardTimer = setTimeout(playNextCard, wait);
   }
 
@@ -895,7 +899,9 @@
     }
     if (liveVoice.enabled) enqueueLiveCommentary(fresh);
     cardQueue.push(...fresh);
-    if (cardQueue.length > 8) cardQueue.splice(0, cardQueue.length - 8);
+    if (cardQueue.length > 8) {
+      cardQueue.splice(0, cardQueue.length - 8).forEach((entry) => skippedLiveBalls.add(entry.ball));
+    }
     if (!cardTimer) playNextCard();
     return true;
   }
@@ -904,6 +910,8 @@
   let ground = null;
   let highlightScene = null;
   let groundBusyUntil = 0;
+  const liveBallReadyAt = new WeakMap();
+  const skippedLiveBalls = new WeakSet();
   let fieldMapVisible = false;
   const groundOk = () => Boolean(window.ccGround);
   const highlightSceneOk = () => Boolean(window.ccHighlights3d);
@@ -1040,6 +1048,7 @@
     current: null,
     runId: 0,
     activeCelebrationId: "",
+    celebrationTimer: null,
     finaleEvents: [],
     narration: reelSpeechAvailable,
     voiceAvailable: reelSpeechAvailable,
@@ -1353,6 +1362,8 @@
     return true;
   }
   function cancelReelCelebration() {
+    clearTimeout(reel.celebrationTimer);
+    reel.celebrationTimer = null;
     if (!reel.activeCelebrationId) return;
     if (window.ccCancelCelebration) window.ccCancelCelebration(reel.activeCelebrationId);
     if (window.ccStopStadiumSound) window.ccStopStadiumSound();
@@ -1528,7 +1539,12 @@
     paintReel();
     const celebration = it.celebrations[0];
     if (celebration) {
-      showReelCelebration(celebration, Math.min(celebration.duration, Math.max(1800, ms + 500)));
+      reel.celebrationTimer = setTimeout(() => {
+        reel.celebrationTimer = null;
+        if (reel.playing && reel.current === it) {
+          showReelCelebration(celebration, Math.min(celebration.duration, Math.max(1800, ms + 500)));
+        }
+      }, Math.max(0, ms));
     }
     reel.index += 1;
     reel.animationDone = false;
@@ -1585,8 +1601,10 @@
   function stopReel() {
     clearTimeout(reel.timer);
     clearTimeout(reel.animationTimer);
+    clearTimeout(reel.celebrationTimer);
     reel.timer = null;
     reel.animationTimer = null;
+    reel.celebrationTimer = null;
     reel.animationDone = false;
     reel.voiceDone = true;
     cancelReelSpeech();
@@ -1914,15 +1932,20 @@
 
   function playNextCelebration() {
     if (activeCelebration || celebrationTimer || !celebrationQueue.length) return;
-    const waitForBall = Math.max(0, groundBusyUntil - Date.now());
-    if (waitForBall > 0 && root && root.querySelector('[data-ground-slot="live"]')) {
+    const next = celebrationQueue[0];
+    if (next.ball && cardQueue.some((entry) => entry.ball === next.ball)) return;
+    const ballReadyAt = next.ball && liveBallReadyAt.get(next.ball);
+    const waitForBall = ballReadyAt
+      ? Math.max(0, ballReadyAt - Date.now())
+      : Math.max(0, groundBusyUntil - Date.now());
+    if (waitForBall > 0 && (ballReadyAt || (root && root.querySelector('[data-ground-slot="live"]')))) {
       celebrationTimer = setTimeout(() => {
         celebrationTimer = null;
         playNextCelebration();
       }, waitForBall);
       return;
     }
-    const next = celebrationQueue.shift();
+    celebrationQueue.shift();
     if (!window.ccCelebrate) {
       setTimeout(playNextCelebration, 0);
       return;
@@ -1953,10 +1976,12 @@
     const current = update.currentEventIds;
     if (activeCelebration && !current.has(activeCelebration.id)) cancelActiveCelebration();
     for (let i = celebrationQueue.length - 1; i >= 0; i -= 1) {
-      if (!current.has(celebrationQueue[i].id)) celebrationQueue.splice(i, 1);
+      const event = celebrationQueue[i];
+      if (!current.has(event.id) || (event.ball && skippedLiveBalls.has(event.ball))) celebrationQueue.splice(i, 1);
     }
     const queuedIds = new Set(celebrationQueue.map((event) => event.id));
     update.events.forEach((event) => {
+      if (event.ball && skippedLiveBalls.has(event.ball)) return;
       if (current.has(event.id) && !queuedIds.has(event.id) && (!activeCelebration || activeCelebration.id !== event.id)) {
         celebrationQueue.push(event);
         queuedIds.add(event.id);
