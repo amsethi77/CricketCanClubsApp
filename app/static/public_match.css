@@ -2141,6 +2141,9 @@ svg.pm-ballicon {
 .pm-app .pm-live-voice-btn { min-height: 34px; padding: 6px 11px; border: 1px solid #bfdbfe; border-radius: 999px; background: #fff; color: #1d4ed8; font: 700 12px Inter, system-ui, sans-serif; cursor: pointer; }
 .pm-app .pm-live-voice-btn[aria-pressed="true"] { border-color: #93c5fd; background: #eff6ff; color: #1e40af; }
 .pm-app .pm-live-voice-btn:disabled { cursor: not-allowed; opacity: .65; }
+.pm-live-effect-setting { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; white-space: nowrap; }
+.pm-app .pm-live-effect-setting input[type="range"] { width: 92px; min-height: 24px; margin: 0; accent-color: #b91c1c; }
+.pm-app .pm-live-motion-setting input { width: 16px; height: 16px; margin: 0; accent-color: #b91c1c; }
 .pm-bc-main { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
 .pm-bc-icon { font-size: 2rem; line-height: 1; }
 .pm-bc-big { font: 900 clamp(1.9rem, 9vw, 2.6rem)/1 Roboto, system-ui, sans-serif; letter-spacing: .01em; text-shadow: 0 3px 12px rgba(0,0,0,.2); }

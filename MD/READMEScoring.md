@@ -150,6 +150,8 @@ A scorecard is a highly dynamic component. To prevent users from needing to refr
 * WebSockets (Recommended): Establish a persistent connection between the client app and your server (e.g., using Socket.io or FastAPI WebSockets). Whenever the scorer enters a ball, broadcast a light payload containing the updated match state to all connected clients.
 * Server-Sent Events (SSE): Ideal if data only flows one way (from server to user). It uses less overhead than WebSockets and works natively over HTTP.
 
+The current spectator celebration engine uses the existing public-match polling response and reads only confirmed scorebook deliveries. It runs on the public Live page, does not write score data or call the scoring API, and must never delay or block a scorer's ball save.
+
 If you want to start writing code, let me know which programming language or web framework you are planning to use, and I can give you a starter boilerplate code for the scoring calculations!
 
 from dataclasses import dataclass, field

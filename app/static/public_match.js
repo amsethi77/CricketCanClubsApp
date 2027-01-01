@@ -770,6 +770,28 @@
   const CARD_MS = 1600;
   const NARRATION_POLL_MS = 3000;
   const reducedMotion = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const systemCelebrationMotionReduced = () => Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const celebrationMotionReduced = () => {
+    if (systemCelebrationMotionReduced()) return true;
+    try {
+      const override = localStorage.getItem("ccReducedCelebrationMotion");
+      if (override === "on") return true;
+      if (override === "off") return false;
+    } catch (e) {
+      /* private mode */
+    }
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  };
+  const stadiumVolume = () => {
+    try {
+      const stored = localStorage.getItem("ccStadiumVolume");
+      if (stored === null) return 25;
+      const saved = Number(stored);
+      return Number.isFinite(saved) ? Math.max(0, Math.min(100, saved)) / 100 : 25;
+    } catch (e) {
+      return 25;
+    }
+  };
   const soundOn = () => {
     try {
       return localStorage.getItem("ccBallSound") === "on";
@@ -783,7 +805,7 @@
     if (!c) return "";
     return `<div class="pm-ballcard is-${c.kind}" data-ballcard aria-live="polite">
         <div class="pm-bc-top"><span class="pm-bc-live"><span class="pm-bc-dot"></span>Ball by ball</span>
-          <button type="button" class="pm-bc-sound" data-ball-sound aria-pressed="${soundOn()}">${soundOn() ? "🔊 Sound on" : "🔈 Sound off"}</button></div>
+            <button type="button" class="pm-bc-sound" data-ball-sound aria-pressed="${soundOn()}">${soundOn() ? "🔊 Stadium sound on" : "🔈 Stadium sound off"}</button></div>
         <div class="pm-bc-main"><span class="pm-bc-icon" aria-hidden="true">${c.icon}</span><b class="pm-bc-big">${esc(c.big)}</b></div>
         <p class="pm-bc-line">${c.line}</p>
         <p class="pm-bc-meta">${c.meta}</p>
@@ -804,9 +826,10 @@
 
   let audio = null;
   function beep(kind) {
-    if (!soundOn() || !["four", "six", "w"].includes(kind)) return;
+    if (!soundOn() || stadiumVolume() <= 0 || !["four", "six", "w"].includes(kind)) return;
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === "suspended") audio.resume().catch((error) => console.warn("[Public Match] Stadium audio could not start.", error));
       const notes = kind === "six" ? [523, 659, 784, 1047] : kind === "four" ? [523, 784] : [330, 220];
       notes.forEach((freq, i) => {
         const o = audio.createOscillator();
@@ -814,8 +837,10 @@
         o.type = kind === "w" ? "sawtooth" : "triangle";
         o.frequency.value = freq;
         const t = audio.currentTime + i * 0.12;
+        const speechDuck = window.speechSynthesis && window.speechSynthesis.speaking ? 0.45 : 1;
+        const level = stadiumVolume() * 0.18 * speechDuck;
         g.gain.setValueAtTime(0.0001, t);
-        g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(level, t + 0.02);
         g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
         o.connect(g).connect(audio.destination);
         o.start(t);
@@ -893,7 +918,7 @@
           <div class="pm-ground-head"><span>🎬 3D highlights</span>
             <div class="pm-reel-controls">
               ${fieldMapButton()}
-              <button type="button" class="pm-ground-btn" data-reel-voice title="Uses a voice matching this match's gender when your browser offers one" aria-pressed="${reel.narration}" ${reel.voiceAvailable ? "" : "disabled"}>${reel.voiceAvailable ? reel.narration ? "🔊 Narration on" : "🔈 Narration off" : "Narration unavailable"}</button>
+              <button type="button" class="pm-ground-btn" data-reel-voice title="Uses an English voice matching this match's gender; it never uses another language" aria-pressed="${reel.narration}" ${reel.voiceAvailable ? "" : "disabled"}>${reel.voiceAvailable ? reel.narration ? "🔊 Narration on" : "🔈 Narration off" : "Narration unavailable"}</button>
               <button type="button" class="pm-ground-btn" data-reel aria-pressed="${reel.playing}">${reel.playing ? "⏹ Stop" : reel.index > 0 ? "▶ Play again" : "▶ Play highlights"}</button>
             </div></div>
           <div data-ground-mount></div>
@@ -1010,8 +1035,12 @@
     animationTimer: null,
     voiceFallbackTimer: null,
     caption: "",
+    voiceError: "",
     list: [],
     current: null,
+    runId: 0,
+    activeCelebrationId: "",
+    finaleEvents: [],
     narration: reelSpeechAvailable,
     voiceAvailable: reelSpeechAvailable,
     voiceId: 0,
@@ -1036,7 +1065,17 @@
       if (last && last.b === it.b) {
         last.texts.push(it.text);
         if (it.type === "wicket" || (it.type === "milestone" && last.type !== "wicket")) last.word = reelWord(it);
-      } else out.push({ b: it.b, inn: it.inn, team: it.team, ball: it.ball, at: it.at, texts: [it.text], type: it.type, word: reelWord(it) });
+      } else out.push({
+        b: it.b,
+        inn: it.inn,
+        team: it.team,
+        ball: it.ball,
+        at: it.at,
+        texts: [it.text],
+        type: it.type,
+        word: reelWord(it),
+        celebrations: it.celebrations || [],
+      });
     });
     return out;
   }
@@ -1049,14 +1088,38 @@
   function replayVoiceGender() {
     return String(lastData && lastData.replay_voice_gender || "male").toLowerCase() === "female" ? "female" : "male";
   }
+  function isEnglishVoice(voice) {
+    return /^en([_-]|$)/i.test(String(voice && voice.lang || ""));
+  }
   function matchReelVoice() {
     if (!window.speechSynthesis) return null;
     const voices = window.speechSynthesis.getVoices();
-    const english = voices.filter((voice) => /^en([_-]|$)/i.test(voice.lang || ""));
+    const english = voices.filter(isEnglishVoice);
     const voiceHints = replayVoiceGender() === "female"
       ? /\b(female|zira|samantha|victoria|karen|susan|hazel|aria|jenny|eva|sara|julia|emma|olivia|tessa|moira|fiona)\b/i
       : /\b(male|david|daniel|james|alex|guy|fred|mark|george|richard|ryan|matthew|thomas|oliver|aaron|jason|lee|gordon|rishi)\b/i;
-    return english.find((voice) => voiceHints.test(`${voice.name} ${voice.voiceURI}`)) || null;
+    return english.find((voice) => voiceHints.test(`${voice.name} ${voice.voiceURI}`)) || english[0] || null;
+  }
+  function waitForMatchReelVoice() {
+    if (!window.speechSynthesis) return Promise.resolve(null);
+    return new Promise((resolve, reject) => {
+      const deadline = Date.now() + 3000;
+      const checkVoices = () => {
+        let voice;
+        try {
+          voice = matchReelVoice();
+        } catch (error) {
+          reject(error);
+          return;
+        }
+        if (voice || Date.now() >= deadline) {
+          resolve(voice);
+          return;
+        }
+        setTimeout(checkVoices, 100);
+      };
+      checkVoices();
+    });
   }
   function liveVoiceControl() {
     const supported = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
@@ -1064,6 +1127,13 @@
     return `<div class="pm-live-voice">
       <button type="button" class="pm-live-voice-btn" data-live-voice aria-pressed="${liveVoice.enabled}" ${supported ? "" : "disabled"}>${label}</button>
       <span>${liveVoice.error || "Speak new deliveries as they arrive. Earlier balls won't be replayed."}</span>
+      <label class="pm-live-effect-setting">Effects volume
+        <input type="range" data-stadium-volume min="0" max="100" step="5" value="${Math.round(stadiumVolume() * 100)}" aria-label="Stadium effects volume" />
+      </label>
+      <label class="pm-live-effect-setting pm-live-motion-setting">
+        <input type="checkbox" data-celebration-motion ${celebrationMotionReduced() ? "checked" : ""} ${systemCelebrationMotionReduced() ? "disabled" : ""} />
+        Reduce celebration motion
+      </label>
     </div>`;
   }
   function paintLiveVoiceControl() {
@@ -1078,6 +1148,10 @@
     if (hint) hint.textContent = liveVoice.error || "Speak new deliveries as they arrive. Earlier balls won't be replayed.";
     const footer = root && root.querySelector(".pm-foot");
     if (footer) footer.textContent = liveVoice.enabled ? "Live commentary checks for new deliveries every 3 seconds." : lastData && matchState(lastData).isLive ? "Updates by itself every 10 seconds." : "";
+    const volume = root && root.querySelector("[data-stadium-volume]");
+    if (volume) volume.value = String(Math.round(stadiumVolume() * 100));
+    const motion = root && root.querySelector("[data-celebration-motion]");
+    if (motion) motion.checked = celebrationMotionReduced();
   }
   function liveScorePhrase(entry) {
     const score = entry.score || {};
@@ -1141,7 +1215,7 @@
     liveVoice.speaking = false;
     speakNextLiveDelivery();
   }
-  function failLiveUtterance(id, error) {
+  function failLiveUtterance(id, error, message = "Narration couldn't play. Check browser audio permissions and try again.") {
     if (id !== liveVoice.utteranceId) return;
     console.error("[Public Match] Live narration failed.", error);
     liveVoice.utteranceId += 1;
@@ -1149,7 +1223,7 @@
     liveVoice.queue = [];
     liveVoice.announcedInning = null;
     liveVoice.speaking = false;
-    liveVoice.error = "Narration couldn't play. Check browser audio permissions and try again.";
+    liveVoice.error = message;
     clearTimeout(liveVoice.fallbackTimer);
     liveVoice.fallbackTimer = null;
     if (window.speechSynthesis) window.speechSynthesis.cancel();
@@ -1157,17 +1231,26 @@
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => !document.hidden && loadMatch(), POLL_MS);
   }
-  function speakLiveText(text) {
+  async function speakLiveText(text) {
     if (!liveVoice.enabled || !reelSpeechAvailable || !text) return;
     const id = ++liveVoice.utteranceId;
+    liveVoice.speaking = true;
+    let voice;
+    try {
+      voice = await waitForMatchReelVoice();
+    } catch (error) {
+      failLiveUtterance(id, error);
+      return;
+    }
+    if (id !== liveVoice.utteranceId || !liveVoice.enabled) return;
+    if (!voice || !isEnglishVoice(voice)) {
+      failLiveUtterance(id, "English voice unavailable", "No English voice is available on this device. Enable an English voice in the device settings, then try again.");
+      return;
+    }
     const utterance = new window.SpeechSynthesisUtterance(text);
     utterance.rate = 1;
-    const voice = matchReelVoice();
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-    }
-    liveVoice.speaking = true;
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
     utterance.onend = () => finishLiveUtterance(id);
     utterance.onerror = (event) => failLiveUtterance(id, event && event.error);
     liveVoice.fallbackTimer = setTimeout(() => finishLiveUtterance(id), Math.max(8000, text.length * 120));
@@ -1254,6 +1337,52 @@
     if (!reel.playing || !reel.animationDone || !reel.voiceDone || reel.timer) return;
     reel.timer = setTimeout(reelStep, 250);
   }
+  function showReelCelebration(event, duration = event.duration) {
+    if (!event || !window.ccCelebrate) return false;
+    const eventId = `highlights:${reel.runId}:${event.id}`;
+    const shown = window.ccCelebrate(event.kind, event.title, event.subtitle, {
+      eventId,
+      duration,
+      reduced: celebrationMotionReduced(),
+    });
+    if (!shown) return false;
+    reel.activeCelebrationId = eventId;
+    if (soundOn() && stadiumVolume() > 0 && window.ccPlayStadiumSound) {
+      window.ccPlayStadiumSound(event.soundKind || event.kind, stadiumVolume());
+    }
+    return true;
+  }
+  function cancelReelCelebration() {
+    if (!reel.activeCelebrationId) return;
+    if (window.ccCancelCelebration) window.ccCancelCelebration(reel.activeCelebrationId);
+    if (window.ccStopStadiumSound) window.ccStopStadiumSound();
+    reel.activeCelebrationId = "";
+  }
+  function replayFinaleEvents(match) {
+    const events = [];
+    const result = String(match.result || "").trim();
+    const finished = String(match.status || "").toLowerCase() === "completed" || Boolean(result && !/^tbd$/i.test(result));
+    if (finished && result && !/^tbd$/i.test(result)) {
+      events.push({
+        id: `${match.id}|highlights-win|${result}`,
+        kind: "win",
+        title: /tied/i.test(result) ? "WHAT A FINISH!" : "WINNERS!",
+        subtitle: result,
+        soundKind: "win",
+      });
+    }
+    const manOfMatch = String(match.lineups?.man_of_match || match.man_of_match || "").trim();
+    if (finished && manOfMatch) {
+      events.push({
+        id: `${match.id}|highlights-player-of-the-match|${manOfMatch}`,
+        kind: "player_of_match",
+        title: "PLAYER OF THE MATCH",
+        subtitle: manOfMatch,
+        soundKind: "player_of_match",
+      });
+    }
+    return events;
+  }
   function speakReelText(text) {
     if (!reel.narration || !reel.voiceAvailable || !text) {
       reel.voiceDone = true;
@@ -1261,13 +1390,7 @@
       return;
     }
     const voiceId = ++reel.voiceId;
-    const utterance = new window.SpeechSynthesisUtterance(text);
-    utterance.rate = 1;
-    const voice = matchReelVoice();
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-    }
+    reel.voiceDone = false;
     const finish = () => {
       if (voiceId !== reel.voiceId) return;
       clearTimeout(reel.voiceFallbackTimer);
@@ -1275,25 +1398,37 @@
       reel.voiceDone = true;
       maybeScheduleReelNext();
     };
-    const fail = (error) => {
+    const fail = (error, message = "Narration couldn't play. Check browser audio permissions and try again.") => {
       if (voiceId !== reel.voiceId) return;
       console.error("[Public Match] Highlights narration failed.", error);
       reel.narration = false;
       cancelReelSpeech();
       reel.voiceDone = true;
-      reel.caption = "Narration couldn't play. Check browser audio permissions and try again.";
+      reel.voiceError = message;
       paintReel();
       maybeScheduleReelNext();
     };
-    utterance.onend = finish;
-    utterance.onerror = (event) => fail(event && event.error);
-    reel.voiceDone = false;
-    reel.voiceFallbackTimer = setTimeout(finish, 15000);
-    try {
-      window.speechSynthesis.speak(utterance);
-    } catch (error) {
-      fail(error);
-    }
+    waitForMatchReelVoice().then((voice) => {
+      if (voiceId !== reel.voiceId) return;
+      if (!voice || !isEnglishVoice(voice)) {
+        fail("English voice unavailable", "No English voice is available on this device. Enable an English voice in the device settings, then try again.");
+        return;
+      }
+      const utterance = new window.SpeechSynthesisUtterance(text);
+      utterance.rate = 1;
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+      reel.voiceError = "";
+      paintReel();
+      utterance.onend = finish;
+      utterance.onerror = (event) => fail(event && event.error);
+      reel.voiceFallbackTimer = setTimeout(finish, 15000);
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch (error) {
+        fail(error);
+      }
+    }).catch(fail);
   }
   function speakReelHighlight(it) {
     if (!reel.narration || !reel.voiceAvailable || !it) {
@@ -1333,7 +1468,7 @@
   }
   function paintReel() {
     const cap = root && root.querySelector("[data-reel-caption]");
-    if (cap) cap.innerHTML = reel.caption;
+    if (cap) cap.innerHTML = `${reel.caption}${reel.voiceError ? `<small class="pm-reel-voice-error">${esc(reel.voiceError)}</small>` : ""}`;
     const btn = root && root.querySelector("[data-reel]");
     if (btn) {
       btn.textContent = reel.playing ? "⏹ Stop" : reel.index > 0 ? "▶ Play again" : "▶ Play highlights";
@@ -1350,6 +1485,15 @@
     if (!reel.playing) return;
     const it = reel.list[reel.index];
     if (!it || (highlightScene ? !root.contains(highlightScene.el) : !ground || !root.contains(ground.el))) {
+      if (it) cancelReelCelebration();
+      if (!it && reel.finaleEvents.length) {
+        const finale = reel.finaleEvents.shift();
+        const duration = finale.kind === "player_of_match" ? 7000 : 5200;
+        if (showReelCelebration(finale, duration)) {
+          reel.timer = setTimeout(reelStep, duration + 250);
+          return;
+        }
+      }
       reel.playing = false;
       cancelReelSpeech();
       reel.caption = it ? reel.caption : `That's all ${reel.list.length} highlight${reel.list.length === 1 ? "" : "s"}. ${esc(lastData?.result || "")}`;
@@ -1382,6 +1526,10 @@
     const direction = spot && !spot.marked ? " · direction is a guess" : "";
     reel.caption = `${it.texts.join(" · ")}<small>Ball ${esc(it.ball)} · ${esc(it.at)} · ${reel.index + 1} of ${reel.list.length}${direction}</small>`;
     paintReel();
+    const celebration = it.celebrations[0];
+    if (celebration) {
+      showReelCelebration(celebration, Math.min(celebration.duration, Math.max(1800, ms + 500)));
+    }
     reel.index += 1;
     reel.animationDone = false;
     reel.voiceDone = !reel.narration;
@@ -1405,6 +1553,10 @@
     }
     reel.list = reelList();
     if (!reel.list.length) return;
+    reel.runId += 1;
+    cancelReelCelebration();
+    reel.finaleEvents = replayFinaleEvents(lastData);
+    reel.voiceError = "";
     reel.playing = true;
     reel.index = 0;
     reel.announcedInning = null;
@@ -1438,10 +1590,13 @@
     reel.animationDone = false;
     reel.voiceDone = true;
     cancelReelSpeech();
+    cancelReelCelebration();
+    reel.finaleEvents = [];
     reel.playing = false;
     reel.index = 0;
     reel.current = null;
     reel.caption = "";
+    reel.voiceError = "";
     if (highlightScene) highlightScene.clear();
   }
 
@@ -1449,6 +1604,12 @@
   let highlightFilter = "all";
   function matchHighlights(match, state) {
     const items = [];
+    const celebrationEvents = window.ccLiveCelebrations ? window.ccLiveCelebrations.analyze(match).events : [];
+    const celebrationsByBall = new Map();
+    celebrationEvents.forEach((event) => {
+      if (!celebrationsByBall.has(event.ball)) celebrationsByBall.set(event.ball, []);
+      celebrationsByBall.get(event.ball).push(event);
+    });
     state.played.forEach((inn) => {
       const scores = runningScores(inn);
       const batRuns = {};
@@ -1458,7 +1619,7 @@
       balls.forEach((b, index) => {
         const sc = scores.get(b);
         const at = `${sc.runs}/${sc.wickets} (${overs(sc.legal)} ov)`;
-        const base = { inn, b, ball: ballNo(b), at, team: inn.batting_team };
+        const base = { inn, b, ball: ballNo(b), at, team: inn.batting_team, celebrations: celebrationsByBall.get(b) || [] };
         const kind = ballClass(b);
         const fromBat = !["bye", "leg_bye"].includes(b.extras_type);
         const retired = ["retired_out", "retired_hurt"].includes(String(b.wicket_type || "").toLowerCase());
@@ -1490,6 +1651,16 @@
         if (index === balls.length - 1 && state.done && inn === state.played[state.played.length - 1] && match.result && !/^tbd$/i.test(String(match.result))) {
           items.push({ ...base, type: "milestone", icon: "🏆", text: `<b>${esc(match.result)}</b> - the last ball` });
         }
+        (base.celebrations || [])
+          .filter((event) => event.kind === "team" || event.kind === "partnership")
+          .forEach((event) => {
+            items.push({
+              ...base,
+              type: "milestone",
+              icon: event.kind === "team" ? "🏟️" : "🤝",
+              text: `<b>${esc(event.title)}</b> ${esc(event.subtitle)}`,
+            });
+          });
       });
     });
     return items;
@@ -1575,10 +1746,24 @@
       } catch (e) {
         /* private mode */
       }
-      if (soundOn()) beep("four");
+      if (soundOn()) {
+        if (window.ccPrimeStadiumAudio) window.ccPrimeStadiumAudio();
+        beep("four");
+      } else if (window.ccStopStadiumSound) {
+        window.ccStopStadiumSound();
+      }
       const button = event.target.closest("[data-ball-sound]");
-      button.textContent = soundOn() ? "🔊 Sound on" : "🔈 Sound off";
+      button.textContent = soundOn() ? "🔊 Stadium sound on" : "🔈 Stadium sound off";
       button.setAttribute("aria-pressed", String(soundOn()));
+      return;
+    }
+    const reducedCelebrations = event.target.closest("[data-celebration-motion]");
+    if (reducedCelebrations) {
+      try {
+        localStorage.setItem("ccReducedCelebrationMotion", reducedCelebrations.checked ? "on" : "off");
+      } catch (e) {
+        /* private mode */
+      }
       return;
     }
     if (event.target.closest("[data-reel]")) {
@@ -1596,6 +1781,7 @@
     }
     if (event.target.closest("[data-reel-voice]")) {
       reel.narration = !reel.narration;
+      reel.voiceError = "";
       if (reel.narration && reel.playing && reel.current) {
         clearTimeout(reel.timer);
         reel.timer = null;
@@ -1669,6 +1855,17 @@
     }
   });
 
+  root?.addEventListener("input", (event) => {
+    const volume = event.target.closest("[data-stadium-volume]");
+    if (!volume) return;
+    const value = Math.max(0, Math.min(100, Number(volume.value) || 0));
+    try {
+      localStorage.setItem("ccStadiumVolume", String(value));
+    } catch (e) {
+      /* private mode */
+    }
+  });
+
   async function deleteIncompleteMatch(match, button) {
     const status = root.querySelector("[data-delete-status]");
     button.disabled = true;
@@ -1698,47 +1895,74 @@
     }
   }
 
-  // ---------- celebrations for new balls (README "Easier live scoring") ----------
-  const seenBalls = new Set();
-  const seenRuns = {};
-  let firstLoad = true;
+  // ---------- spectator celebrations from confirmed scorebook events ----------
+  const celebrationTracker = window.ccLiveCelebrations && window.ccLiveCelebrations.create(window.ccLiveCelebrationConfig || {});
+  const celebrationQueue = [];
+  let activeCelebration = null;
+  let celebrationTimer = null;
   let refreshTimer = null;
 
-  function celebrateNew(innings) {
-    const fresh = [];
-    innings.forEach((inning) => {
-      (Array.isArray(inning.balls) ? inning.balls : []).forEach((ball) => {
-        if (ball.id && !seenBalls.has(ball.id)) fresh.push({ ball, inning });
-      });
-    });
-    const runsNow = {};
-    innings.forEach((inning) => {
-      (inning.summary?.batting || []).forEach((row) => {
-        runsNow[`${inning.inning_number}:${row.player_name}`] = { runs: Number(row.runs || 0), balls: Number(row.balls || 0) };
-      });
-    });
-    if (!firstLoad && fresh.length && window.ccCelebrateBall) {
-      const score = ({ ball, inning }) => {
-        const key = `${inning.inning_number}:${ball.striker}`;
-        const before = seenRuns[key]?.runs || 0;
-        const after = runsNow[key]?.runs || 0;
-        if (ball.wicket && String(ball.wicket_type || "").toLowerCase() !== "retired_out") return 5;
-        if (before < 100 && after >= 100) return 4;
-        if (before < 50 && after >= 50) return 3;
-        if (Number(ball.runs_bat) === 6 && !["bye", "leg_bye"].includes(ball.extras_type)) return 2;
-        if (Number(ball.runs_bat) === 4 && !["bye", "leg_bye"].includes(ball.extras_type)) return 1;
-        return 0;
-      };
-      const best = fresh.slice().sort((a, b) => score(b) - score(a))[0];
-      if (score(best) > 0) {
-        const key = `${best.inning.inning_number}:${best.ball.striker}`;
-        const now = runsNow[key] || { runs: 0, balls: 0 };
-        window.ccCelebrateBall(best.ball, seenRuns[key]?.runs || 0, now.runs, now.balls);
-      }
+  function cancelActiveCelebration() {
+    clearTimeout(celebrationTimer);
+    celebrationTimer = null;
+    if (activeCelebration) {
+      if (window.ccCancelCelebration) window.ccCancelCelebration(activeCelebration.id);
+      if (window.ccStopStadiumSound) window.ccStopStadiumSound();
+      activeCelebration = null;
     }
-    fresh.forEach(({ ball }) => seenBalls.add(ball.id));
-    Object.assign(seenRuns, runsNow);
-    firstLoad = false;
+  }
+
+  function playNextCelebration() {
+    if (activeCelebration || celebrationTimer || !celebrationQueue.length) return;
+    const waitForBall = Math.max(0, groundBusyUntil - Date.now());
+    if (waitForBall > 0 && root && root.querySelector('[data-ground-slot="live"]')) {
+      celebrationTimer = setTimeout(() => {
+        celebrationTimer = null;
+        playNextCelebration();
+      }, waitForBall);
+      return;
+    }
+    const next = celebrationQueue.shift();
+    if (!window.ccCelebrate) {
+      setTimeout(playNextCelebration, 0);
+      return;
+    }
+    const shown = window.ccCelebrate(next.kind, next.title, next.subtitle, {
+      eventId: next.id,
+      duration: next.duration,
+      reduced: celebrationMotionReduced(),
+    });
+    if (!shown) {
+      setTimeout(playNextCelebration, 0);
+      return;
+    }
+    activeCelebration = next;
+    if (soundOn() && stadiumVolume() > 0 && window.ccPlayStadiumSound) {
+      window.ccPlayStadiumSound(next.soundKind, stadiumVolume());
+    }
+    celebrationTimer = setTimeout(() => {
+      activeCelebration = null;
+      celebrationTimer = null;
+      playNextCelebration();
+    }, next.duration + 250);
+  }
+
+  function syncLiveCelebrations(match) {
+    if (!celebrationTracker) return;
+    const update = celebrationTracker.sync(match);
+    const current = update.currentEventIds;
+    if (activeCelebration && !current.has(activeCelebration.id)) cancelActiveCelebration();
+    for (let i = celebrationQueue.length - 1; i >= 0; i -= 1) {
+      if (!current.has(celebrationQueue[i].id)) celebrationQueue.splice(i, 1);
+    }
+    const queuedIds = new Set(celebrationQueue.map((event) => event.id));
+    update.events.forEach((event) => {
+      if (current.has(event.id) && !queuedIds.has(event.id) && (!activeCelebration || activeCelebration.id !== event.id)) {
+        celebrationQueue.push(event);
+        queuedIds.add(event.id);
+      }
+    });
+    playNextCelebration();
   }
 
   async function loadMatch() {
@@ -1778,8 +2002,8 @@
         render(match);
         if (playing) paintCard();
       }
-      if (justWon && window.ccCelebrateWin) setTimeout(() => window.ccCelebrateWin(resultNow), 900);
-      celebrateNew(innings);
+      if (celebrationTracker) syncLiveCelebrations(match);
+      else if (justWon && window.ccCelebrateWin) setTimeout(() => window.ccCelebrateWin(resultNow), 900);
       const updated = document.getElementById("pmUpdated");
       if (updated) updated.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}`;
       const isLive = String(match.status || "").toLowerCase() === "live" || innings.some((inning) => String(inning.status || "").toLowerCase() === "live");
@@ -1800,6 +2024,8 @@
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       stopLiveNarration();
+      cancelActiveCelebration();
+      celebrationQueue.length = 0;
       if (reel.playing) stopReel();
     }
     else if (refreshTimer) loadMatch();
@@ -1810,6 +2036,9 @@
   } else {
     loadMatch();
   }
+  document.addEventListener("pointerdown", () => {
+    if (soundOn() && window.ccPrimeStadiumAudio) window.ccPrimeStadiumAudio();
+  }, { once: true });
 
   // Nov 23 2026 (Dhruvika: "fixtures and match is not visible in the public live page and we cannot share with others
   // before the start of the game"): every match page - also before the first ball - has a Share button: the phone's

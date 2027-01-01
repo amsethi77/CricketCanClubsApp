@@ -5,6 +5,15 @@ from app import main
 
 
 class PublicMatchReplayPhotoTests(unittest.TestCase):
+    def test_public_match_lineups_include_clean_player_of_the_match_name(self):
+        lineups = main._public_lineups({
+            "club": ["Batter"],
+            "opponent": ["Bowler"],
+            "man_of_match": "  Player   of   the Match  ",
+        })
+
+        self.assertEqual(lineups["man_of_match"], "Player of the Match")
+
     def test_public_replay_photos_include_only_supported_urls_for_participants(self):
         members = {
             ("Batter", "Home"): {"picture_url": "https://example.test/batter.jpg"},

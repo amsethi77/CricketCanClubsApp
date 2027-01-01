@@ -8898,7 +8898,12 @@ def public_scorecard_pdf(scorecard_id: str, x_auth_token: str | None = Header(de
 def _public_lineups(lineups: dict[str, Any]) -> dict[str, Any]:
     """Line-ups and (c) / (vc) / (wk) as the match page and its PDF show them (Nov 23 2026: the PDF had no tags)."""
     club, opponent = list(lineups.get("club") or []), list(lineups.get("opponent") or [])
-    return {"club": club, "opponent": opponent, "roles": _clean_lineup_roles(lineups.get("roles"), club, opponent)}
+    return {
+        "club": club,
+        "opponent": opponent,
+        "roles": _clean_lineup_roles(lineups.get("roles"), club, opponent),
+        "man_of_match": " ".join(str(lineups.get("man_of_match") or "").split()),
+    }
 
 
 @app.get("/api/public/match/{match_id}/scorecard.pdf")
