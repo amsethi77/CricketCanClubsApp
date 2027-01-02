@@ -159,6 +159,7 @@ try:
     import assistant_rag as assistant_rag
     import oauth_login as oauth_login
     import league_engine as league_engine
+    import narration_tts as narration_tts
     import usage_meter as usage_meter
     import ai_accuracy as ai_accuracy
     from llm_service import clear_query_cache, infer as llm_infer, list_llm_documents, list_prompt_manifest, reindex_llm_corpus
@@ -246,6 +247,7 @@ except ModuleNotFoundError:
     from app import assistant_rag
     from app import oauth_login
     from app import league_engine
+    from app import narration_tts
     from app.llm_service import clear_query_cache, infer as llm_infer, list_llm_documents, list_prompt_manifest, reindex_llm_corpus
     from app.player_merge import MergeError, choose_survivor, merge_members_in_store
     from app.ai_duplicate_engine import AIDuplicateEngine, identity_names
@@ -8787,6 +8789,104 @@ def scorecard_upload_page(request: Request) -> Response:
 @app.get("/scorecards/{scorecard_id}")
 def scorecard_page(scorecard_id: str) -> FileResponse:
     return _page_response("scorecard.html")
+
+
+class PublicNarrationAudioRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1200)
+    commentator: str
+    accent: str
+    gender: str
+    rate: float = Field(default=1.0, ge=0.75, le=1.25)
+
+
+_PUBLIC_NARRATION_REQUESTS: dict[str, collections.deque[float]] = {}
+_PUBLIC_NARRATION_AUDIO_CACHE: collections.OrderedDict[tuple[str, str, str, float, str], bytes] = collections.OrderedDict()
+_PUBLIC_NARRATION_AUDIO_LOCK = threading.Lock()
+
+
+@app.get(
+    "/api/public/narration/status",
+    description="Reports whether optional Azure Speech is configured for public match narration.",
+)
+def public_narration_status() -> dict[str, Any]:
+    return narration_tts.status()
+
+
+@app.post(
+    "/api/public/narration/audio",
+    description="Generates a short Azure Speech audio segment outside the live scoring request.",
+)
+async def public_narration_audio(payload: PublicNarrationAudioRequest, request: Request) -> Response:
+    config = narration_tts.status()
+    if not config["available"]:
+        raise HTTPException(status_code=503, detail=config["reason"])
+
+    text = " ".join(payload.text.split()).strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="Narration text is required.")
+    try:
+        voice = narration_tts.voice_for(payload.accent, payload.commentator, payload.gender)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    visitor_id = str(getattr(request.state, "cc_visitor_id", "") or "").strip()
+    if not visitor_id:
+        visitor_id = str(request.client.host if request.client else "unknown")
+    cache_key = (voice, payload.accent, payload.gender, round(payload.rate, 2), text)
+    now = time_module.monotonic()
+    with _PUBLIC_NARRATION_AUDIO_LOCK:
+        cached = _PUBLIC_NARRATION_AUDIO_CACHE.get(cache_key)
+        if cached is not None:
+            _PUBLIC_NARRATION_AUDIO_CACHE.move_to_end(cache_key)
+            return Response(
+                content=cached,
+                media_type="audio/mpeg",
+                headers={"Cache-Control": "private, max-age=3600"},
+            )
+        requests = _PUBLIC_NARRATION_REQUESTS.setdefault(visitor_id, collections.deque())
+        while requests and now - requests[0] >= 60:
+            requests.popleft()
+        if len(_PUBLIC_NARRATION_REQUESTS) > 4096:
+            stale_visitors = [
+                visitor
+                for visitor, timestamps in _PUBLIC_NARRATION_REQUESTS.items()
+                if visitor != visitor_id and (not timestamps or now - timestamps[-1] >= 60)
+            ]
+            for visitor in stale_visitors:
+                _PUBLIC_NARRATION_REQUESTS.pop(visitor, None)
+            while len(_PUBLIC_NARRATION_REQUESTS) > 4096:
+                oldest = next((visitor for visitor in _PUBLIC_NARRATION_REQUESTS if visitor != visitor_id), None)
+                if oldest is None:
+                    break
+                _PUBLIC_NARRATION_REQUESTS.pop(oldest)
+        if len(requests) >= 30:
+            raise HTTPException(status_code=429, detail="Narration audio is temporarily limited. Please try again shortly.")
+        requests.append(now)
+
+    try:
+        audio = await narration_tts.synthesize(
+            text,
+            accent=payload.accent,
+            commentator=payload.commentator,
+            gender=payload.gender,
+            rate=payload.rate,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except (httpx.HTTPError, RuntimeError) as exc:
+        logger.error("Azure Speech narration failed. commentator=%s accent=%s error=%s", payload.commentator, payload.accent, exc)
+        raise HTTPException(status_code=502, detail="Azure Speech could not generate narration audio.")
+
+    with _PUBLIC_NARRATION_AUDIO_LOCK:
+        _PUBLIC_NARRATION_AUDIO_CACHE[cache_key] = audio
+        _PUBLIC_NARRATION_AUDIO_CACHE.move_to_end(cache_key)
+        while len(_PUBLIC_NARRATION_AUDIO_CACHE) > 256:
+            _PUBLIC_NARRATION_AUDIO_CACHE.popitem(last=False)
+    return Response(
+        content=audio,
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @app.get("/api/public/match/{match_id}")
@@ -25890,6 +25990,7 @@ API_GROUPS = [
     ("/api/admin", "Admin: other"),
     ("/api/scorecards", "Scorecards: upload, read with AI, edit, publish"),
     ("/api/archive", "Scorecards: upload, read with AI, edit, publish"),
+    ("/api/public/narration", "Public narration"),
     ("/api/public/scorecards", "Scorecards: view"),
     ("/api/matches", "Matches and live scoring"),
     ("/api/quick-score", "Matches and live scoring"),

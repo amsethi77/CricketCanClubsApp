@@ -137,7 +137,7 @@
       source.buffer = buffer;
       filter.type = kind === "wicket" ? "lowpass" : "bandpass";
       filter.frequency.value = kind === "wicket" ? 850 : 1800;
-      const speechDuck = window.speechSynthesis && window.speechSynthesis.speaking ? 0.45 : 1;
+      const speechDuck = window.ccNarrationSpeaking || (window.speechSynthesis && window.speechSynthesis.speaking) ? 0.45 : 1;
       const level = Math.max(0, Math.min(1, Number(volume) || 0)) * 0.14 * speechDuck;
       gain.gain.setValueAtTime(0.0001, context.currentTime);
       gain.gain.linearRampToValueAtTime(level, context.currentTime + 0.18);

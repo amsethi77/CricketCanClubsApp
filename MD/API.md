@@ -183,6 +183,13 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | DELETE | `/api/scorecards/{upload_id}/teach-ai` | Take this card out of the AI's training (e.g. it was taught with a mistake). |
 | POST | `/api/scorecards/{upload_id}/teach-ai` | 🎓 Teach the AI with this card (anyone who can edit it). |
 
+### Public narration (2)
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| POST | `/api/public/narration/audio` | Generates a short Azure Speech audio segment outside the live scoring request. |
+| GET | `/api/public/narration/status` | Reports whether optional Azure Speech is configured for public match narration. |
+
 ### Scorecards: view (3)
 
 | Method | Path | What it does |
@@ -372,4 +379,4 @@ Paths starting `/api/public/` need no sign-in. `/api/admin/...` needs a club adm
 | GET | `/api/tour` | Tour Status |
 | POST | `/api/tour/seen` | Tour Seen |
 
-224 APIs.
+226 APIs.

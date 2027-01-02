@@ -837,7 +837,7 @@
         o.type = kind === "w" ? "sawtooth" : "triangle";
         o.frequency.value = freq;
         const t = audio.currentTime + i * 0.12;
-        const speechDuck = window.speechSynthesis && window.speechSynthesis.speaking ? 0.45 : 1;
+        const speechDuck = window.ccNarrationSpeaking || (window.speechSynthesis && window.speechSynthesis.speaking) ? 0.45 : 1;
         const level = stadiumVolume() * 0.18 * speechDuck;
         g.gain.setValueAtTime(0.0001, t);
         g.gain.exponentialRampToValueAtTime(level, t + 0.02);
@@ -926,12 +926,13 @@
           <div class="pm-ground-head"><span>🎬 3D highlights</span>
             <div class="pm-reel-controls">
               ${fieldMapButton()}
-              <button type="button" class="pm-ground-btn" data-reel-voice title="Uses an English voice matching this match's gender; it never uses another language" aria-pressed="${reel.narration}" ${reel.voiceAvailable ? "" : "disabled"}>${reel.voiceAvailable ? reel.narration ? "🔊 Narration on" : "🔈 Narration off" : "Narration unavailable"}</button>
+              <button type="button" class="pm-ground-btn" data-reel-voice title="Uses configured English voices and never selects a non-English voice" aria-pressed="${reel.narration}" ${reel.voiceAvailable ? "" : "disabled"}>${reel.voiceAvailable ? reel.narration ? "🔊 Narration on" : "🔈 Narration off" : "Narration unavailable"}</button>
               <button type="button" class="pm-ground-btn" data-reel aria-pressed="${reel.playing}">${reel.playing ? "⏹ Stop" : reel.index > 0 ? "▶ Play again" : "▶ Play highlights"}</button>
             </div></div>
           <div data-ground-mount></div>
           <p class="pm-field-map-note" data-field-map-note hidden>Illustrative right-handed field setting; the scorebook does not record exact player positions.</p>
           <p class="pm-reel-caption" data-reel-caption role="status" aria-live="polite">${reel.caption || (reel.voiceAvailable ? "Tap Play to watch the highlights with narration; use Narration to turn it off." : "Tap Play to watch the highlights unfold.")}${reel.voiceLabel ? `<small>Voice: ${esc(reel.voiceLabel)}</small>` : ""}</p>
+          ${narrationSettingsHtml()}
         </div>`;
     }
     return `<div class="pm-ground" data-ground-slot="live">
@@ -1035,7 +1036,10 @@
   }
 
   // Highlights reel: the (filtered) highlights replayed on the ground one after another.
-  const reelSpeechAvailable = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+  const narrationManager = window.ccNarrationVoiceManager;
+  const narrationAvailable = () => Boolean(narrationManager && narrationManager.isAvailable());
+  const narrationSettings = () => narrationManager ? narrationManager.getSettings() : { autoNarration: true };
+  const reelSpeechAvailable = narrationAvailable();
   const reel = {
     playing: false,
     index: 0,
@@ -1051,7 +1055,7 @@
     activeCelebrationId: "",
     celebrationTimer: null,
     finaleEvents: [],
-    narration: reelSpeechAvailable,
+    narration: narrationSettings().autoNarration,
     voiceAvailable: reelSpeechAvailable,
     voiceId: 0,
     animationDone: false,
@@ -1093,76 +1097,91 @@
     reel.voiceId += 1;
     clearTimeout(reel.voiceFallbackTimer);
     reel.voiceFallbackTimer = null;
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    if (narrationManager) narrationManager.cancel();
   }
   function replayVoiceGender() {
-    return String(lastData && lastData.replay_voice_gender || "male").toLowerCase() === "female" ? "female" : "male";
+    const gender = String(lastData && lastData.replay_voice_gender || "male").toLowerCase() === "female" ? "female" : "male";
+    window.ccMatchReplayGender = gender;
+    return gender;
   }
-  function isEnglishVoice(voice) {
-    return /^en([_-]|$)/i.test(String(voice && voice.lang || ""));
+  function narrationVoiceOptions(role, selected, voices) {
+    const english = voices.filter((voice) => /^en(?:[-_]|$)/i.test(String(voice.lang || "")));
+    const selectedExists = english.some((voice) => narrationManager.voiceKey(voice) === selected);
+    const missingOption = selected && !selectedExists
+      ? `<option value="${esc(selected)}" selected>Saved voice unavailable (using fallback)</option>`
+      : "";
+    const options = english.map((voice) => {
+      const key = narrationManager.voiceKey(voice);
+      return `<option value="${esc(key)}" ${key === selected ? "selected" : ""}>${esc(voice.name)} (${esc(voice.lang)})</option>`;
+    }).join("");
+    return `<option value="" ${selected ? "" : "selected"}>Automatic English selection</option>${missingOption}${options}`;
   }
-  function isUSEnglishVoice(voice) {
-    return /^en[-_]US$/i.test(String(voice && voice.lang || ""));
+  function narrationSettingsHtml() {
+    if (!narrationManager) return "";
+    const settings = narrationManager.getSettings();
+    const diagnostics = narrationManager.diagnostics();
+    const voices = narrationManager.getVoices();
+    const accentOptions = (selected) => narrationManager.accents.map((accent) =>
+      `<option value="${accent}" ${selected === accent ? "selected" : ""}>${accent === "en-CA" ? "Canadian" : accent === "en-US" ? "American" : "British"}</option>`
+    ).join("");
+    const voiceRows = diagnostics.voices.length
+      ? diagnostics.voices.map((voice) => `<li><b>${esc(voice.name || "Unnamed voice")}</b> · ${esc(voice.lang || "language unknown")}${voice.isDefault ? " · browser default" : ""}</li>`).join("")
+      : "<li>No local voices discovered.</li>";
+    const testDisabled = narrationAvailable() ? "" : "disabled";
+    return `<details class="pm-narration-settings" data-narration-settings>
+      <summary>Commentary settings and voice diagnostics</summary>
+      <div class="pm-narration-grid">
+        <label>Main commentator accent
+          <select data-narration-setting="mainAccent">${accentOptions(settings.mainAccent)}</select>
+        </label>
+        <label>Main commentator browser voice
+          <select data-narration-setting="mainVoice">${narrationVoiceOptions("main", settings.mainVoice, voices)}</select>
+        </label>
+        <label>Cricket analyst accent
+          <select data-narration-setting="analystAccent">${accentOptions(settings.analystAccent)}</select>
+        </label>
+        <label>Cricket analyst browser voice
+          <select data-narration-setting="analystVoice">${narrationVoiceOptions("analyst", settings.analystVoice, voices)}</select>
+        </label>
+        <label>Narration speed <output data-narration-rate>${settings.rate.toFixed(2)}×</output>
+          <input type="range" data-narration-setting="rate" min="0.75" max="1.25" step="0.05" value="${settings.rate}" aria-label="Narration speed" />
+        </label>
+        <label>Commentary volume <output data-narration-volume>${Math.round(settings.volume * 100)}%</output>
+          <input type="range" data-narration-setting="volume" min="0" max="1" step="0.05" value="${settings.volume}" aria-label="Commentary volume" />
+        </label>
+        <label class="pm-narration-auto">
+          <input type="checkbox" data-narration-setting="autoNarration" ${settings.autoNarration ? "checked" : ""} />
+          Start Highlights narration automatically
+        </label>
+      </div>
+      <div class="pm-narration-tests">
+        <button type="button" data-test-narration="main" ${testDisabled}>Test main commentator</button>
+        <button type="button" data-test-narration="analyst" ${testDisabled}>Test cricket analyst</button>
+        <span data-narration-test-status role="status" aria-live="polite"></span>
+      </div>
+      <dl class="pm-narration-diagnostics">
+        <dt>Browser / OS</dt><dd>${esc(diagnostics.browser)} · ${esc(diagnostics.os)}</dd>
+        <dt>Speech synthesis</dt><dd>${diagnostics.speechSynthesisAvailable ? "Available" : "Unavailable"}</dd>
+        <dt>Discovered voices</dt><dd>${diagnostics.voiceCount}</dd>
+        <dt>Selected main voice</dt><dd>${esc(diagnostics.mainVoice)} <small>${esc(diagnostics.mainSelectionReason)}${diagnostics.cloudAvailable ? ` Browser fallback: ${esc(diagnostics.browserMainVoice)}.` : ""}</small></dd>
+        <dt>Selected analyst voice</dt><dd>${esc(diagnostics.analystVoice)} <small>${esc(diagnostics.analystSelectionReason)}${diagnostics.cloudAvailable ? ` Browser fallback: ${esc(diagnostics.browserAnalystVoice)}.` : ""}</small></dd>
+        <dt>Audio source</dt><dd>${esc(diagnostics.audioSource)}</dd>
+        <dt>Fallback reason</dt><dd data-narration-fallback>${esc(diagnostics.fallbackReason || "None")}</dd>
+      </dl>
+      <details class="pm-narration-voice-list"><summary>Discovered voice inventory</summary><ul>${voiceRows}</ul></details>
+      <p class="pm-narration-note">Cloud audio is preferred when Azure Speech is configured; browser voice choices are explicit fallbacks. The analyst uses a separate English voice from the main commentator.</p>
+    </details>`;
   }
-  function isIOSBrowser() {
-    return /iPhone|iPad|iPod/i.test(String(navigator.userAgent || ""));
-  }
-  function voiceNameTokens(voice) {
-    return `${voice && voice.name || ""} ${voice && voice.voiceURI || ""}`.toLowerCase().split(/[^a-z]+/).filter(Boolean);
-  }
-  function findNamedEnglishVoice(voices, names) {
-    for (const name of names) {
-      const voice = voices.find((candidate) => voiceNameTokens(candidate).includes(name));
-      if (voice) return voice;
-    }
-    return null;
-  }
-  function noMatchVoiceMessage() {
-    return isIOSBrowser()
-      ? "No named, gender-matched English voice is available in Safari. Add an English voice in Settings > Accessibility > Spoken Content > Voices, then reload."
-      : "No named, gender-matched English voice is available on this device. Enable a named English voice in the device speech settings, then retry.";
-  }
-  function matchReelVoice() {
-    if (!window.speechSynthesis) return null;
-    const voices = window.speechSynthesis.getVoices();
-    const english = voices.filter(isEnglishVoice);
-    const usEnglish = english.filter(isUSEnglishVoice);
-    const voiceNames = replayVoiceGender() === "female"
-      ? ["samantha", "ava", "allison", "susan", "victoria", "zira", "aria", "jenny", "hazel", "karen", "emma", "olivia", "tessa", "moira", "fiona", "female"]
-      : ["alex", "aaron", "fred", "tom", "david", "mark", "james", "guy", "matthew", "ryan", "thomas", "george", "daniel", "richard", "oliver", "jason", "gordon", "male"];
-    const namedVoice = findNamedEnglishVoice(usEnglish, voiceNames) || findNamedEnglishVoice(english, voiceNames);
-    if (namedVoice || isIOSBrowser()) return namedVoice;
-    const voiceHints = replayVoiceGender() === "female"
-      ? /\b(female|zira|samantha|victoria|karen|susan|hazel|aria|jenny|sara|julia|emma|olivia|tessa|moira|fiona)\b/i
-      : /\b(male|david|daniel|james|alex|guy|fred|mark|george|richard|ryan|matthew|thomas|oliver|aaron|jason|gordon)\b/i;
-    return usEnglish.find((voice) => voiceHints.test(`${voice.name} ${voice.voiceURI}`))
-      || english.find((voice) => voiceHints.test(`${voice.name} ${voice.voiceURI}`))
-      || (!isIOSBrowser() && (usEnglish[0] || english[0]))
-      || null;
-  }
-  function waitForMatchReelVoice() {
-    if (!window.speechSynthesis) return Promise.resolve(null);
-    return new Promise((resolve, reject) => {
-      const deadline = Date.now() + 3000;
-      const checkVoices = () => {
-        let voice;
-        try {
-          voice = matchReelVoice();
-        } catch (error) {
-          reject(error);
-          return;
-        }
-        if (voice || Date.now() >= deadline) {
-          resolve(voice);
-          return;
-        }
-        setTimeout(checkVoices, 100);
-      };
-      checkVoices();
-    });
+  function paintNarrationSettings() {
+    const current = root && root.querySelector("[data-narration-settings]");
+    if (!current) return;
+    const wasOpen = current.open;
+    current.outerHTML = narrationSettingsHtml();
+    const replacement = root.querySelector("[data-narration-settings]");
+    if (replacement) replacement.open = wasOpen;
   }
   function liveVoiceControl() {
-    const supported = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+    const supported = narrationAvailable();
     const label = !supported ? "Narration unavailable" : liveVoice.enabled ? "🔊 Live commentary on" : liveVoice.error ? "🔈 Retry live commentary" : "🔈 Enable live commentary";
     return `<div class="pm-live-voice">
       <button type="button" class="pm-live-voice-btn" data-live-voice aria-pressed="${liveVoice.enabled}" ${supported ? "" : "disabled"}>${label}</button>
@@ -1174,12 +1193,13 @@
         <input type="checkbox" data-celebration-motion ${celebrationMotionReduced() ? "checked" : ""} ${systemCelebrationMotionReduced() ? "disabled" : ""} />
         Reduce celebration motion
       </label>
+      ${narrationSettingsHtml()}
     </div>`;
   }
   function paintLiveVoiceControl() {
     const button = root && root.querySelector("[data-live-voice]");
     if (button) {
-      const supported = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+      const supported = narrationAvailable();
       button.disabled = !supported;
       button.textContent = !supported ? "Narration unavailable" : liveVoice.enabled ? "🔊 Live commentary on" : liveVoice.error ? "🔈 Retry live commentary" : "🔈 Enable live commentary";
       button.setAttribute("aria-pressed", String(liveVoice.enabled));
@@ -1192,6 +1212,7 @@
     if (volume) volume.value = String(Math.round(stadiumVolume() * 100));
     const motion = root && root.querySelector("[data-celebration-motion]");
     if (motion) motion.checked = celebrationMotionReduced();
+    paintNarrationSettings();
   }
   function liveScorePhrase(entry) {
     const score = entry.score || {};
@@ -1266,41 +1287,25 @@
     liveVoice.error = message;
     clearTimeout(liveVoice.fallbackTimer);
     liveVoice.fallbackTimer = null;
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    if (narrationManager) narrationManager.cancel();
     paintLiveVoiceControl();
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => !document.hidden && loadMatch(), POLL_MS);
   }
   async function speakLiveText(text) {
-    if (!liveVoice.enabled || !reelSpeechAvailable || !text) return;
+    if (!liveVoice.enabled || !narrationAvailable() || !text) return;
     const id = ++liveVoice.utteranceId;
     liveVoice.speaking = true;
-    let voice;
-    try {
-      voice = await waitForMatchReelVoice();
-    } catch (error) {
-      failLiveUtterance(id, error);
-      return;
-    }
-    if (id !== liveVoice.utteranceId || !liveVoice.enabled) return;
-    if (!voice || !isEnglishVoice(voice)) {
-      failLiveUtterance(id, "Suitable English voice unavailable", noMatchVoiceMessage());
-      return;
-    }
-    liveVoice.voiceLabel = `${voice.name} (${voice.lang})`;
+    const details = narrationManager.diagnostics();
+    liveVoice.voiceLabel = details.audioSource.startsWith("Azure Speech")
+      ? details.mainVoice
+      : details.browserMainVoice;
     paintLiveVoiceControl();
-    const utterance = new window.SpeechSynthesisUtterance(text);
-    utterance.rate = 1;
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
-    utterance.onend = () => finishLiveUtterance(id);
-    utterance.onerror = (event) => failLiveUtterance(id, event && event.error);
-    liveVoice.fallbackTimer = setTimeout(() => finishLiveUtterance(id), Math.max(8000, text.length * 120));
-    try {
-      window.speechSynthesis.speak(utterance);
-    } catch (error) {
-      failLiveUtterance(id, error);
-    }
+    narrationManager.speak(text, "main")
+      .then((result) => {
+        if (!result.cancelled) finishLiveUtterance(id);
+      })
+      .catch((error) => failLiveUtterance(id, error, error.message));
   }
   function speakNextLiveDelivery() {
     if (!liveVoice.enabled || liveVoice.speaking || !liveVoice.queue.length) return;
@@ -1337,11 +1342,11 @@
     liveVoice.speaking = false;
     clearTimeout(liveVoice.fallbackTimer);
     liveVoice.fallbackTimer = null;
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    if (narrationManager) narrationManager.cancel();
     paintLiveVoiceControl();
   }
   function toggleLiveNarration() {
-    if (!reelSpeechAvailable) return;
+    if (!narrationAvailable()) return;
     if (liveVoice.enabled) {
       stopLiveNarration();
     } else {
@@ -1452,31 +1457,21 @@
       paintReel();
       maybeScheduleReelNext();
     };
-    waitForMatchReelVoice().then((voice) => {
-      if (voiceId !== reel.voiceId) return;
-      if (!voice || !isEnglishVoice(voice)) {
-        fail("Suitable English voice unavailable", noMatchVoiceMessage());
-        return;
-      }
-      const utterance = new window.SpeechSynthesisUtterance(text);
-      utterance.rate = 1;
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-      reel.voiceLabel = `${voice.name} (${voice.lang})`;
-      reel.voiceError = "";
-      paintReel();
-      utterance.onend = finish;
-      utterance.onerror = (event) => fail(event && event.error);
-      reel.voiceFallbackTimer = setTimeout(finish, 15000);
-      try {
-        window.speechSynthesis.speak(utterance);
-      } catch (error) {
-        fail(error);
-      }
-    }).catch(fail);
+    const details = narrationManager.diagnostics();
+    reel.voiceLabel = details.audioSource.startsWith("Azure Speech")
+      ? details.analystVoice
+      : details.browserAnalystVoice;
+    reel.voiceError = "";
+    paintReel();
+    narrationManager.speak(text, "analyst")
+      .then((result) => {
+        if (voiceId !== reel.voiceId || result.cancelled) return;
+        finish();
+      })
+      .catch((error) => fail(error, error.message));
   }
   function speakReelHighlight(it) {
-    if (!reel.narration || !reel.voiceAvailable || !it) {
+    if (!reel.narration || !narrationAvailable() || !it) {
       reel.voiceDone = true;
       maybeScheduleReelNext();
       return;
@@ -1512,6 +1507,7 @@
     speakReelText(text);
   }
   function paintReel() {
+    reel.voiceAvailable = narrationAvailable();
     const cap = root && root.querySelector("[data-reel-caption]");
     if (cap) cap.innerHTML = `${reel.caption}${reel.voiceError ? `<small class="pm-reel-voice-error">${esc(reel.voiceError)}</small>` : reel.voiceLabel ? `<small>Voice: ${esc(reel.voiceLabel)}</small>` : ""}`;
     const btn = root && root.querySelector("[data-reel]");
@@ -1764,6 +1760,7 @@
 
   // ---------- page ----------
   function render(match) {
+    window.ccMatchReplayGender = replayVoiceGender();
     const state = matchState(match);
     if (state.done && activeTab === "live") activeTab = "scorecard";
     if (activeTab === "highlights" && !(state.done && state.played.length)) activeTab = state.done ? "scorecard" : "live";
@@ -1790,8 +1787,50 @@
     paintFieldMap();
   }
 
+  window.addEventListener("ccnarrationvoiceschange", () => {
+    reel.voiceAvailable = narrationAvailable();
+    paintLiveVoiceControl();
+    paintReel();
+    paintNarrationSettings();
+  });
+  window.addEventListener("ccnarrationsettingschange", () => {
+    const shouldNarrate = narrationSettings().autoNarration;
+    const wasNarrating = reel.narration;
+    reel.narration = shouldNarrate;
+    if (reel.playing && wasNarrating && !shouldNarrate) {
+      cancelReelSpeech();
+      reel.voiceDone = true;
+      maybeScheduleReelNext();
+    } else if (reel.playing && !wasNarrating && shouldNarrate && reel.current) {
+      clearTimeout(reel.timer);
+      reel.timer = null;
+      speakReelHighlight(reel.current);
+    }
+    paintLiveVoiceControl();
+    paintReel();
+    paintNarrationSettings();
+  });
+
   root?.addEventListener("click", async (event) => {
     if (!lastData) return;
+    const testNarration = event.target.closest("[data-test-narration]");
+    if (testNarration && narrationManager) {
+      const status = root.querySelector("[data-narration-test-status]");
+      testNarration.disabled = true;
+      if (status) status.textContent = "Playing the fixed English test sentence…";
+      narrationManager.testVoice(testNarration.dataset.testNarration)
+        .then(() => {
+          if (status) status.textContent = "Test narration finished.";
+        })
+        .catch((error) => {
+          console.error("[Public Match] Test narration failed.", error);
+          if (status) status.textContent = error.message || "Test narration failed.";
+        })
+        .finally(() => {
+          testNarration.disabled = !narrationAvailable();
+        });
+      return;
+    }
     if (event.target.closest("[data-ball-sound]")) {
       try {
         localStorage.setItem("ccBallSound", soundOn() ? "off" : "on");
@@ -1833,6 +1872,7 @@
     }
     if (event.target.closest("[data-reel-voice]")) {
       reel.narration = !reel.narration;
+      narrationManager.updateSettings({ autoNarration: reel.narration });
       reel.voiceError = "";
       if (reel.narration && reel.playing && reel.current) {
         clearTimeout(reel.timer);
@@ -1908,6 +1948,14 @@
   });
 
   root?.addEventListener("input", (event) => {
+    const setting = event.target.closest("[data-narration-setting]");
+    if (setting && ["rate", "volume"].includes(setting.dataset.narrationSetting) && narrationManager) {
+      const value = Number(setting.value);
+      narrationManager.updateSettings({ [setting.dataset.narrationSetting]: value });
+      const output = root.querySelector(`[data-narration-${setting.dataset.narrationSetting}]`);
+      if (output) output.textContent = setting.dataset.narrationSetting === "rate" ? `${value.toFixed(2)}×` : `${Math.round(value * 100)}%`;
+      return;
+    }
     const volume = event.target.closest("[data-stadium-volume]");
     if (!volume) return;
     const value = Math.max(0, Math.min(100, Number(volume.value) || 0));
@@ -1916,6 +1964,12 @@
     } catch (e) {
       /* private mode */
     }
+  });
+  root?.addEventListener("change", (event) => {
+    const setting = event.target.closest("[data-narration-setting]");
+    if (!setting || !narrationManager || ["rate", "volume"].includes(setting.dataset.narrationSetting)) return;
+    const key = setting.dataset.narrationSetting;
+    narrationManager.updateSettings({ [key]: key === "autoNarration" ? setting.checked : setting.value });
   });
 
   async function deleteIncompleteMatch(match, button) {
